@@ -709,7 +709,7 @@ async function renderAdmin() {
         <button type="button" class="stat" data-detail="people"><span class="num">${stats.confirmedPeople}</span><br><span class="lbl">Pessoas confirmadas</span></button>
         <button type="button" class="stat" data-detail="travelers"><span class="num">${stats.travelers}</span><br><span class="lbl">Viajantes cadastrados</span></button>
       </div>
-      <button type="button" class="stat revenue-stat" data-detail="revenue"><span class="lbl">Receita (teste)</span><span class="num">${money(stats.revenueCents)}</span></button>`;
+      <button type="button" class="stat revenue-stat" data-detail="revenue"><span class="lbl">Receita</span><span class="num">${money(stats.revenueCents)}</span></button>`;
   } else if (adminTab === "viagens") {
     body = `
       <button type="button" class="btn" id="newTripBtn">+ Nova viagem única</button>
@@ -818,11 +818,11 @@ function renderAdminDetail(detail, data) {
     const paid = bookings.filter((b) => !b.cancelled && b.paymentStatus === "pago");
     const pend = bookings.filter((b) => !b.cancelled && b.paymentStatus === "pendente");
     const sum = (l) => l.reduce((n, b) => n + b.amountCents, 0);
-    return `<h2>Receita (teste)</h2>
+    return `<h2>Receita</h2>
       <p>Pago: <strong>${money(sum(paid))}</strong> (${paid.length} reservas)</p>
       <p>Pendente: <strong>${money(sum(pend))}</strong> (${pend.length} reservas)</p>
       <p>Total: <strong>${money(sum(paid) + sum(pend))}</strong></p>
-      <p class="muted">Valores em modo de teste — nenhum valor real foi cobrado.</p>` + bookingTable(bookings.filter((b) => !b.cancelled), true);
+` + bookingTable(bookings.filter((b) => !b.cancelled), true);
   }
   if (detail.kind === "passengers") {
     return `<div id="passengerSlot"><p class="muted">Carregando clientes da viagem...</p></div>`;
@@ -937,12 +937,16 @@ function renderAdminLogin() {
   app.innerHTML = `
     <div id="adminLoginMsg"></div>
     <div class="cartoon-bus" aria-hidden="true">
-      <svg viewBox="0 0 340 140" role="img" aria-label="Ônibus da SB Turismo">
+      <svg viewBox="-30 -5 370 150" role="img" aria-label="Ônibus da SB Turismo">
+        <rect x="6" y="102" width="16" height="9" rx="4" fill="#3a3a3a"/>
         <g class="smoke" aria-hidden="true">
-          <circle class="puff p1" cx="10" cy="118" r="7" fill="#c9ced2"/>
-          <circle class="puff p2" cx="17" cy="121" r="5" fill="#d8dde0"/>
-          <circle class="puff p3" cx="5" cy="115" r="6" fill="#c9ced2"/>
+          <circle class="puff p1" cx="12" cy="106" r="13" fill="#ffffff" stroke="#dfe9ec" stroke-width="1.5"/>
+          <circle class="puff p2" cx="10" cy="108" r="15" fill="#ffffff" stroke="#dfe9ec" stroke-width="1.5"/>
+          <circle class="puff p3" cx="14" cy="105" r="12" fill="#ffffff" stroke="#dfe9ec" stroke-width="1.5"/>
+          <circle class="puff p4" cx="11" cy="107" r="14" fill="#ffffff" stroke="#dfe9ec" stroke-width="1.5"/>
+          <circle class="puff p5" cx="13" cy="107" r="11" fill="#ffffff" stroke="#dfe9ec" stroke-width="1.5"/>
         </g>
+
         <rect x="12" y="22" width="316" height="86" rx="20" fill="#e8590c" stroke="#c94a08" stroke-width="3"/>
         <rect x="30" y="36" width="62" height="32" rx="9" fill="#cfeefb"/>
         <rect x="108" y="36" width="62" height="32" rx="9" fill="#cfeefb"/>

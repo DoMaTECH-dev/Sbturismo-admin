@@ -243,9 +243,9 @@ th { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spa
 .footer-social a { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 50%; background: var(--surface-muted); color: var(--accent); text-decoration: none; transition: background .15s ease, color .15s ease, transform .15s ease; }
 .footer-social a:hover { background: var(--accent-2); color: #fff; transform: translateY(-1px); }
 .footer-copy { color: var(--muted); }
-/* No computador, o rodapé do painel fica do tamanho do título. */
+/* No computador, o rodapé do painel fica do tamanho do título do cabeçalho. */
 @media (min-width: 601px) {
-  .footer-copy { font-size: 28px; line-height: 1.35; }
+  .footer-copy { font-size: 17px; line-height: 1.35; }
 }
 .footer-copy strong { color: var(--accent); }
 @media (max-width: 480px) {
@@ -383,14 +383,13 @@ body.login-page .topbar, body.login-page .footer { display: none; }
    arranca para a frente e só então o painel abre. */
 .cartoon-bus.departing { animation: busDepart 1.25s ease-in .1s both; }
 @keyframes busDepart { from { transform: translateX(0); } to { transform: translateX(120vw); } }
-.smoke .puff { opacity: 0; transform-box: fill-box; transform-origin: center; animation: puff .9s ease-out both; }
-.smoke .puff.p1 { animation-delay: .2s; }
-.smoke .puff.p2 { animation-delay: .7s; }
-.smoke .puff.p3 { animation-delay: 1.2s; }
-.cartoon-bus.departing .puff { animation: puff .9s ease-out both; }
-.cartoon-bus.departing .puff.p1 { animation-delay: 0s; }
-.cartoon-bus.departing .puff.p2 { animation-delay: .18s; }
-.cartoon-bus.departing .puff.p3 { animation-delay: .36s; }
-@keyframes puff { 0% { opacity: 0; transform: translate(0,0) scale(.4); } 25% { opacity: .85; } 100% { opacity: 0; transform: translate(-52px,-30px) scale(1.7); } }
+/* Fumaça branca do escapamento, como se o motor estivesse ligado: sai sem parar. */
+.smoke .puff { opacity: 0; transform-box: fill-box; transform-origin: center; animation: smokeIdle 1.8s ease-out infinite; }
+.smoke .puff.p1 { animation-delay: 0s; }
+.smoke .puff.p2 { animation-delay: .35s; }
+.smoke .puff.p3 { animation-delay: .7s; }
+.smoke .puff.p4 { animation-delay: 1.05s; }
+.smoke .puff.p5 { animation-delay: 1.4s; }
+@keyframes smokeIdle { 0% { opacity: 0; transform: translate(0,0) scale(.6); } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(-14px,-56px) scale(2.6); } }
 .leaving { opacity: 0 !important; transition: opacity .35s ease; }
-@media (prefers-reduced-motion: reduce) { .cartoon-bus.departing, .cartoon-bus.departing .puff { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .cartoon-bus.departing, .smoke .puff { animation: none; } }
