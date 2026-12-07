@@ -12,16 +12,18 @@
    localStorage NÃO é compartilhado entre os dois sites — cada um vê
    só o seu próprio banco. Para os cadastros do cliente chegarem aqui
    de verdade, configure o MODO FIREBASE (ver README.md).
-   MODO FIREBASE: preencha `public/firebase-config.js` com
-   `functionsBaseUrl` (URL das Cloud Functions, ex.:
-   https://us-central1-sb-viagens.cloudfunctions.net/api). Aí cada ação
-   abaixo é enviada para o servidor, que guarda tudo no Firestore — o
-   mesmo banco do site do cliente. As ações usadas aqui são as MESMAS
-   do app do cliente (functions/index.js do repositório Sbviagens):
-   adminstatus, adminsetup, adminlogin, adminoverview, admincreatetrip,
-   adminupdatetrip, admindeletetrip, admincanceltrip,
-   admintrippassengers, adminsetpaymentstatus, logout. Nenhum endpoint
-   novo foi inventado.
+   MODO FIREBASE: preencha `public/firebase-config.js` com a configuração
+   do app Web (console do Firebase → Configurações do projeto → Seus
+   apps). Aí cada ação abaixo fala DIRETO com o Firebase pelo SDK Web
+   (Auth + Firestore + Storage) — SEM Cloud Functions e sem plano Blaze.
+   Coleções: "trips", "bookings" e "travelers", os mesmos nomes e o
+   MESMO formato de documento do site do cliente. O acesso de
+   administração é SÓ o e-mail sbturismo.bus@gmail.com (conta criada no
+   Firebase Authentication); qualquer outro usuário logado é recusado.
+   Nenhuma senha está no código. No modo Firebase NÃO há viagens de
+   teste semeadas aqui: se "trips" estiver vazia o painel mostra
+   "nenhuma viagem" — é o site do cliente que semeia as 3 viagens de
+   teste quando a coleção está vazia.
    Login de teste (só no modo local, nunca no Firebase): e-mail "Teste",
    senha "123" — senha fraca, só para testar. Crie o acesso próprio da
    dona e remova o login de teste antes do uso real (ver README.md).
@@ -210,32 +212,246 @@ function publicBooking(db, b) {
   };
 }
 
-/* ------------------------------ API (só administração) ------------------------------
-   Mesmos endpoints do app do cliente (functions/index.js do repositório
-   Sbviagens). No modo Firebase cada ação vira POST /<ação> nas Cloud
-   Functions; no modo local a mesma lógica roda sobre o localStorage. */
-const REMOTE = (window.SB_FIREBASE && window.SB_FIREBASE.functionsBaseUrl) || "";
-async function callRemote(action, body) {
-  const res = await fetch(REMOTE.replace(/\/$/, "") + "/" + action, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body || {}),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || data.ok === false) throw new Error(data.error || ("Falha na ação " + action));
-  return data;
+/* ------------------------------ MODO FIREBASE (sem Functions) --------------
+   Sem Cloud Functions (plano Spark): o painel fala DIRETO com o Firebase
+   pelo SDK Web (Auth + Firestore + Storage), o mesmo banco do site do
+   cliente. Ativo quando `public/firebase-config.js` tem apiKey.
+   Coleções: "trips", "bookings" e "travelers" — os mesmos nomes do site
+   do cliente, com o MESMO formato de documento do modo local.
+   Acesso de administração: SÓ o e-mail sbturismo.bus@gmail.com (conta
+   criada no Firebase Authentication). Qualquer outro usuário logado é
+   recusado. Nenhuma senha está no código.
+   No modo Firebase NÃO há viagens de teste semeadas aqui: se "trips"
+   estiver vazia o painel mostra "nenhuma viagem" — é o site do cliente
+   que semeia as 3 viagens de teste quando a coleção está vazia. */
+const FB = !!(window.SB_FIREBASE && window.SB_FIREBASE.apiKey);
+const ADMIN_EMAIL = "sbturismo.bus@gmail.com";
+let fbAuth = null, fbDb = null, fbStorage = null;
+if (FB) {
+  if (typeof firebase === "undefined") {
+    console.error("SB Turismo: SDK do Firebase não carregou (verifique a conexão). O painel fica sem acesso ao Firebase.");
+  } else {
+    try {
+      if (!firebase.apps.length) firebase.initializeApp(window.SB_FIREBASE);
+      fbAuth = firebase.auth();
+      fbDb = firebase.firestore();
+      fbStorage = firebase.storage();
+    } catch (err) {
+      console.error("SB Turismo: não consegui iniciar o Firebase.", err);
+    }
+  }
 }
+function fbReady() {
+  if (!fbAuth || !fbDb) throw new Error("O Firebase não carregou neste navegador. Verifique a conexão com a internet e recarregue a página.");
+}
+function fbAdminOrThrow() {
+  fbReady();
+  const u = fbAuth.currentUser;
+  if (!u || String(u.email || "").toLowerCase() !== ADMIN_EMAIL) throw new Error("Acesso de administração necessário. Entre com o e-mail da dona.");
+  return u;
+}
+function fbTripFromDoc(doc) {
+  const d = doc.data() || {};
+  const t = { ...d, id: doc.id };
+  if (!t.priceCents && typeof t.price === "number") t.priceCents = Math.round(t.price * 100);
+  if (typeof t.priceCents === "number") t.price = t.priceCents / 100;
+  if (!Array.isArray(t.photos)) t.photos = t.imageUrl ? [t.imageUrl] : [];
+  if (!t.imageUrl && t.photos.length) t.imageUrl = t.photos[0];
+  return t;
+}
+function fbBookingFromDoc(doc) {
+  const d = doc.data() || {};
+  return { ...d, id: doc.id, traveler: { ...(d.traveler || {}) } };
+}
+function fbTravelerFromDoc(doc) {
+  const d = doc.data() || {};
+  return { id: doc.id, ...d };
+}
+async function fbLoadAll() {
+  const [tripsSnap, bookingsSnap, travelersSnap] = await Promise.all([
+    fbDb.collection("trips").get(),
+    fbDb.collection("bookings").get(),
+    fbDb.collection("travelers").get(),
+  ]);
+  const trips = tripsSnap.docs.map(fbTripFromDoc);
+  const bookings = bookingsSnap.docs.map(fbBookingFromDoc);
+  const travelers = travelersSnap.docs.map(fbTravelerFromDoc);
+  return { trips, bookings, travelers, db: { trips, bookings, accounts: travelers } };
+}
+/* Fotos da viagem no modo Firebase: cada foto em data URL (a saída de
+   processPhoto) é enviada ao Firebase Storage e vira URL de download no
+   documento da viagem. Links http(s) e caminhos já guardados são mantidos
+   como estão. Se o envio falhar (ex.: regras do Storage ainda não
+   publicadas), a foto só fica guardada como data URL no documento quando
+   for pequena (até ~300 KB); foto grande demais é descartada e o aviso
+   volta para a tela (ver README.md). */
+async function uploadTripPhotos(photos, tripId) {
+  const out = [], warnings = [];
+  let keptDataUrlChars = 0;
+  for (let i = 0; i < photos.length; i++) {
+    const p = photos[i];
+    if (typeof p !== "string" || !p.startsWith("data:")) { out.push(p); continue; }
+    try {
+      fbReady();
+      const blob = await fetch(p).then((r) => r.blob());
+      const ref = fbStorage.ref("trip-photos/" + tripId + "/" + Date.now() + "-" + i + ".jpg");
+      await ref.put(blob, { contentType: "image/jpeg" });
+      out.push(await ref.getDownloadURL());
+    } catch (err) {
+      const msg = err && err.message ? err.message : String(err);
+      if (p.length <= 400000 && keptDataUrlChars + p.length <= 600000) {
+        keptDataUrlChars += p.length;
+        out.push(p);
+        warnings.push("A foto " + (i + 1) + " ficou guardada na viagem (não foi enviada ao Storage: " + msg + ").");
+      } else {
+        warnings.push("A foto " + (i + 1) + " NÃO foi guardada (não foi enviada ao Storage e é grande demais para guardar na viagem: " + msg + ").");
+      }
+    }
+  }
+  return { photos: out.slice(0, 10), warnings };
+}
+function fbTripForWrite(t) {
+  return { ...t, price: t.priceCents / 100 };
+}
+
+async function fbAdminStatus() {
+  if (!fbAuth || !fbDb) return { ok: true, configured: true, email: null, isAdmin: false, firebaseError: true };
+  const u = fbAuth.currentUser;
+  if (u && String(u.email || "").toLowerCase() === ADMIN_EMAIL) return { ok: true, configured: true, email: u.email, isAdmin: true };
+  if (u) return { ok: true, configured: true, email: u.email, isAdmin: false };
+  return { ok: true, configured: true, email: null, isAdmin: false };
+}
+async function fbAdminSetup() {
+  throw new Error("O acesso do painel é a conta criada no Firebase Authentication (console do Firebase → Authentication). Crie lá o e-mail e a senha da dona.");
+}
+async function fbAdminLogin({ email, password }) {
+  fbReady();
+  email = String(email || "").trim().toLowerCase();
+  const cred = await fbAuth.signInWithEmailAndPassword(email, password);
+  if (String((cred.user && cred.user.email) || "").toLowerCase() !== ADMIN_EMAIL) {
+    await fbAuth.signOut();
+    throw new Error("Este e-mail não tem acesso ao painel de administração.");
+  }
+  const s = getSession(); s.adminToken = "firebase"; delete s.adminTest; setSession(s);
+  return { ok: true, token: "firebase", email: cred.user.email };
+}
+async function fbLogout() {
+  if (fbAuth) await fbAuth.signOut().catch(() => {});
+  const s = getSession(); delete s.adminToken; delete s.adminTest; setSession(s);
+  return { ok: true };
+}
+async function fbAdminOverview() {
+  fbAdminOrThrow();
+  const { trips, bookings, travelers, db } = await fbLoadAll();
+  const active = trips.filter((t) => !t.cancelled).map((t) => publicTrip(db, t));
+  const all = bookings.slice().sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""))).map((b) => publicBooking(db, b));
+  const confirmed = all.filter((b) => !b.cancelled);
+  const paidCents = confirmed.filter((b) => b.paymentStatus === "pago").reduce((n, b) => n + (b.amountCents || 0), 0);
+  const pendingCents = confirmed.filter((b) => b.paymentStatus === "pendente").reduce((n, b) => n + (b.amountCents || 0), 0);
+  return {
+    ok: true,
+    stats: {
+      activeTrips: active.length,
+      confirmedBookings: confirmed.length,
+      confirmedPeople: confirmed.length,
+      travelers: travelers.length,
+      revenueCents: paidCents, paidCents, pendingCents,
+      totalCents: paidCents + pendingCents,
+    },
+    trips: active, bookings: all, travelers: travelers.map((a) => publicAccount(a)),
+  };
+}
+async function fbAdminCreateTrip({ trip }) {
+  fbAdminOrThrow();
+  const t = validateTripInput(trip, true);
+  t.id = tripIdFor(t);
+  const ref = fbDb.collection("trips").doc(t.id);
+  const existing = await ref.get();
+  if (existing.exists && !existing.data().cancelled) throw new Error("Já existe uma viagem nessa data e horário para esse destino.");
+  t.cancelled = false; t.createdAt = new Date().toISOString();
+  const up = await uploadTripPhotos(t.photos || [], t.id);
+  t.photos = up.photos; t.imageUrl = up.photos[0] || null;
+  await ref.set(fbTripForWrite(t));
+  return { ok: true, trip: publicTrip({ trips: [t], bookings: [], accounts: [] }, t), photoWarnings: up.warnings };
+}
+async function fbAdminUpdateTrip({ tripId, trip }) {
+  fbAdminOrThrow();
+  const ref = fbDb.collection("trips").doc(tripId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new Error("Viagem não encontrada.");
+  const existing = fbTripFromDoc(snap);
+  const t = validateTripInput({ ...existing, ...trip }, false);
+  t.id = existing.id; t.cancelled = existing.cancelled; t.createdAt = existing.createdAt;
+  const up = await uploadTripPhotos(t.photos || [], t.id);
+  t.photos = up.photos; t.imageUrl = up.photos[0] || null;
+  await ref.set(fbTripForWrite(t));
+  return { ok: true, trip: publicTrip({ trips: [t], bookings: [], accounts: [] }, t), photoWarnings: up.warnings };
+}
+async function fbAdminDeleteTrip({ tripId }) {
+  fbAdminOrThrow();
+  const ref = fbDb.collection("trips").doc(tripId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new Error("Viagem não encontrada.");
+  const bs = await fbDb.collection("bookings").where("tripId", "==", tripId).get();
+  if (bs.docs.some((d) => { const b = d.data() || {}; return b.accountId && !b.cancelled; })) throw new Error("Essa viagem tem reserva de viajante com conta. Cancele a viagem em vez de excluir, para não apagar o registro do viajante.");
+  const batch = fbDb.batch();
+  bs.docs.forEach((d) => batch.delete(d.ref));
+  batch.delete(ref);
+  await batch.commit();
+  return { ok: true };
+}
+async function fbAdminCancelTrip({ tripId }) {
+  fbAdminOrThrow();
+  const ref = fbDb.collection("trips").doc(tripId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new Error("Viagem não encontrada.");
+  await ref.update({ cancelled: true });
+  return { ok: true };
+}
+async function fbAdminTripPassengers({ tripId }) {
+  fbAdminOrThrow();
+  const snap = await fbDb.collection("trips").doc(tripId).get();
+  if (!snap.exists) throw new Error("Viagem não encontrada.");
+  const trip = fbTripFromDoc(snap);
+  const [bs, ts] = await Promise.all([
+    fbDb.collection("bookings").where("tripId", "==", tripId).get(),
+    fbDb.collection("travelers").get(),
+  ]);
+  const byId = {}, byEmail = {};
+  ts.docs.forEach((d) => { const a = fbTravelerFromDoc(d); byId[a.id] = a; if (a.email) byEmail[String(a.email).toLowerCase()] = a; });
+  const bookings = bs.docs.map(fbBookingFromDoc).sort((a, b) => (a.seat || 0) - (b.seat || 0));
+  bookings.forEach((b) => {
+    const acc = (b.accountId && byId[b.accountId]) || (b.traveler.email && byEmail[String(b.traveler.email).toLowerCase()]);
+    if (acc) b.traveler = { name: b.traveler.name || acc.name || "", cpf: b.traveler.cpf || acc.cpf || "", email: b.traveler.email || acc.email || "", phone: b.traveler.phone || acc.phone || "", birthDate: b.traveler.birthDate || acc.birthDate || "" };
+  });
+  const db = { trips: [trip], bookings, accounts: [] };
+  return { ok: true, trip: publicTrip(db, trip), passengers: bookings.map((b) => publicBooking(db, b)) };
+}
+async function fbAdminSetPaymentStatus({ bookingId, paymentStatus }) {
+  fbAdminOrThrow();
+  if (!["pago", "pendente"].includes(paymentStatus)) throw new Error("Status inválido.");
+  const ref = fbDb.collection("bookings").doc(bookingId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new Error("Reserva não encontrada.");
+  await ref.update({ paymentStatus });
+  return { ok: true };
+}
+
+/* ------------------------------ API (só administração) ------------------------------
+   No modo Firebase cada ação usa o SDK do Firebase direto (acima); no modo
+   local a mesma lógica roda sobre o localStorage. */
+
 
 const Api = {
   async adminStatus({ token: tok }) {
-    if (REMOTE) return callRemote("adminstatus", { token: tok });
+    if (FB) return fbAdminStatus();
     const db = loadDb();
     const s = getSession();
     const email = db.admin ? db.admin.email : (s.adminTest ? "teste@sbviagens.com" : null);
     return { ok: true, configured: !!db.admin, email, isAdmin: !!(tok && s.adminToken === tok) };
   },
   async adminSetup({ email, password }) {
-    if (REMOTE) return callRemote("adminsetup", { email, password });
+    if (FB) return fbAdminSetup();
     email = String(email || "").trim().toLowerCase();
     if (!isEmail(email)) throw new Error("Informe um e-mail válido para o painel.");
     if (!password || password.length < 6) throw new Error("A senha do painel precisa ter pelo menos 6 caracteres.");
@@ -248,7 +464,7 @@ const Api = {
     return { ok: true, token: tok, email };
   },
   async adminLogin({ email, password }) {
-    if (REMOTE) return callRemote("adminlogin", { email, password });
+    if (FB) return fbAdminLogin({ email, password });
     email = String(email || "").trim().toLowerCase();
     // Login de teste (só no modo local, nunca no Firebase): e-mail "Teste"
     // (ou "teste@sbviagens.com") e senha "123". Senha fraca, só para testar
@@ -267,14 +483,14 @@ const Api = {
     return { ok: true, token: tok, email };
   },
   async logout({ token: tok }) {
-    if (REMOTE) return callRemote("logout", { token: tok });
+    if (FB) return fbLogout();
     const s = getSession();
     if (s.adminToken === tok) { delete s.adminToken; delete s.adminTest; }
     setSession(s);
     return { ok: true };
   },
   async adminOverview({ token: tok }) {
-    if (REMOTE) return callRemote("adminoverview", { token: tok });
+    if (FB) return fbAdminOverview();
     const db = requireAdmin(dbOrThrow(tok));
     const trips = db.trips.filter((t) => !t.cancelled).map((t) => publicTrip(db, t));
     const bookings = db.bookings.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((b) => publicBooking(db, b));
@@ -296,7 +512,7 @@ const Api = {
     };
   },
   async adminCreateTrip({ token: tok, trip }) {
-    if (REMOTE) return callRemote("admincreatetrip", { token: tok, trip });
+    if (FB) return fbAdminCreateTrip({ trip });
     const db = requireAdmin(dbOrThrow(tok));
     const t = validateTripInput(trip, true);
     t.id = tripIdFor(t);
@@ -307,7 +523,7 @@ const Api = {
     return { ok: true, trip: publicTrip(db, t) };
   },
   async adminUpdateTrip({ token: tok, tripId, trip }) {
-    if (REMOTE) return callRemote("adminupdatetrip", { token: tok, tripId, trip });
+    if (FB) return fbAdminUpdateTrip({ tripId, trip });
     const db = requireAdmin(dbOrThrow(tok));
     const existing = db.trips.find((t) => t.id === tripId);
     if (!existing) throw new Error("Viagem não encontrada.");
@@ -318,7 +534,7 @@ const Api = {
     return { ok: true, trip: publicTrip(db, existing) };
   },
   async adminDeleteTrip({ token: tok, tripId }) {
-    if (REMOTE) return callRemote("admindeletetrip", { token: tok, tripId });
+    if (FB) return fbAdminDeleteTrip({ tripId });
     const db = requireAdmin(dbOrThrow(tok));
     const trip = db.trips.find((t) => t.id === tripId);
     if (!trip) throw new Error("Viagem não encontrada.");
@@ -330,7 +546,7 @@ const Api = {
     return { ok: true };
   },
   async adminCancelTrip({ token: tok, tripId }) {
-    if (REMOTE) return callRemote("admincanceltrip", { token: tok, tripId });
+    if (FB) return fbAdminCancelTrip({ tripId });
     const db = requireAdmin(dbOrThrow(tok));
     const trip = db.trips.find((t) => t.id === tripId);
     if (!trip) throw new Error("Viagem não encontrada.");
@@ -339,7 +555,7 @@ const Api = {
     return { ok: true };
   },
   async adminTripPassengers({ token: tok, tripId }) {
-    if (REMOTE) return callRemote("admintrippassengers", { token: tok, tripId });
+    if (FB) return fbAdminTripPassengers({ tripId });
     const db = requireAdmin(dbOrThrow(tok));
     const trip = db.trips.find((t) => t.id === tripId);
     if (!trip) throw new Error("Viagem não encontrada.");
@@ -347,7 +563,7 @@ const Api = {
     return { ok: true, trip: publicTrip(db, trip), passengers };
   },
   async adminSetPaymentStatus({ token: tok, bookingId, paymentStatus }) {
-    if (REMOTE) return callRemote("adminsetpaymentstatus", { token: tok, bookingId, paymentStatus });
+    if (FB) return fbAdminSetPaymentStatus({ bookingId, paymentStatus });
     const db = requireAdmin(dbOrThrow(tok));
     if (!["pago", "pendente"].includes(paymentStatus)) throw new Error("Status inválido.");
     const booking = db.bookings.find((b) => b.id === bookingId);
@@ -405,7 +621,10 @@ function validateTripInput(input, isNew) {
   return t;
 }
 
-/* Foto da viagem: compacta no navegador (máx. 1200px, JPEG 0,8) para caber no banco. */
+/* Foto da viagem: compacta no navegador (máx. 1200px, JPEG 0,8) para caber no banco.
+   No modo Firebase a foto compactada (data URL) é enviada ao Storage na
+   hora de salvar a viagem (ver uploadTripPhotos); no modo local ela fica
+   guardada no documento, no localStorage. */
 function processPhoto(file) {
   return new Promise((resolve, reject) => {
     if (!file) return resolve(null);
@@ -437,6 +656,7 @@ let adminEmail = null;
 let adminTab = "resumo";
 let adminDetail = null; // {kind:'trips'|'bookings'|'people'|'revenue'|'passengers', tripId?}
 let adminShowTestLogin = false;
+let pendingPhotoWarnings = []; // avisos de foto do Storage (modo Firebase) para mostrar após salvar a viagem
 let tripFormPhotos = []; // portfólio de fotos do formulário (a 1ª é a capa)
 
 function alertHtml(msg, kind) {
@@ -460,6 +680,13 @@ async function render() {
   const s = getSession();
   if (!adminAuthed) {
     const st = await Api.adminStatus({ token: s.adminToken || null }).catch(() => ({ configured: false, isAdmin: false }));
+    if (FB) {
+      // No modo Firebase a sessão do Auth persiste: se a dona já está
+      // logada, entra direto no painel; senão, tela de login (sem
+      // primeiro acesso e sem login de teste — a conta é do Firebase).
+      if (st.isAdmin) { adminAuthed = true; adminEmail = st.email; return renderAdmin(); }
+      return renderAdminLogin();
+    }
     if (st.configured) adminShowTestLogin = false;
     if (!st.configured && !adminShowTestLogin) return renderAdminSetup();
     return renderAdminLogin();
@@ -515,7 +742,7 @@ async function renderAdmin() {
 
   app.innerHTML = `
     <h1>Painel de administração</h1>
-    <p class="muted">Logado como ${esc(adminEmail || "")}${REMOTE ? "" : " · modo local (teste)"}</p>
+    <p class="muted">Logado como ${esc(adminEmail || "")}${FB ? "" : " · modo local (teste)"}</p>
     ${adminDetail ? `<button type="button" class="btn back small" id="backAdminBtn"><span class="back-arrow" aria-hidden="true">←</span> Voltar</button>` : ""}
     <div class="tabs">
       <button type="button" class="tab ${adminTab === "resumo" && !adminDetail ? "active" : ""}" data-tab="resumo">Resumo</button>
@@ -537,6 +764,11 @@ async function renderAdmin() {
   app.querySelectorAll("[data-detail]").forEach((b) => b.addEventListener("click", () => { adminDetail = { kind: b.dataset.detail }; render(); }));
 
   if (adminTab === "viagens" && !adminDetail) {
+    if (pendingPhotoWarnings.length) {
+      const m = $("#adminMsg");
+      if (m) m.innerHTML = alertHtml(pendingPhotoWarnings.join(" "), "error");
+      pendingPhotoWarnings = [];
+    }
     const openTripForm = (editTripId) => renderTripForm(editTripId).catch((err) => {
       const m = $("#adminMsg");
       if (m) m.innerHTML = alertHtml(err.message);
@@ -657,6 +889,18 @@ async function bindPassengers(tripId) {
 }
 
 function renderAdminSetup() {
+  if (FB) {
+    // No modo Firebase não há primeiro acesso aqui: a conta do painel é
+    // criada no console do Firebase → Authentication. Esta tela só
+    // aparece se o Firebase não carregou.
+    app.innerHTML = `
+    <h1>Administração</h1>
+    <p class="lead">O acesso do painel é a conta <strong>${esc(ADMIN_EMAIL)}</strong>, criada no Firebase Authentication.</p>
+    <div class="card"><p>Se você está vendo esta tela, o Firebase não carregou neste navegador. Verifique a conexão com a internet e recarregue a página. A conta da dona é criada no console do Firebase → Authentication → Adicionar usuário.</p></div>
+    <p><button type="button" class="btn" id="goLoginBtn">Ir para o login</button></p>`;
+    $("#goLoginBtn").addEventListener("click", () => renderAdminLogin());
+    return;
+  }
   app.innerHTML = `
     <h1>Administração — primeiro acesso</h1>
     <p class="lead">Crie o e-mail e a senha do painel de administração. Guarde bem esses dados: só a dona entra no painel.</p>
@@ -687,9 +931,16 @@ function renderAdminSetup() {
 }
 
 function renderAdminLogin() {
+  // No modo Firebase o login é a conta da dona no Firebase Auth — não há
+  // login de teste nem criação de acesso nesta tela.
+  const lead = FB
+    ? `Entre com o e-mail e a senha do painel da dona (conta <strong>${esc(ADMIN_EMAIL)}</strong>, criada no Firebase).`
+    : `Entre com o e-mail e a senha do painel criados pela dona no primeiro acesso. Para testar: e-mail <strong>Teste</strong>, senha <strong>123</strong>.`;
+  const testBtn = FB ? "" : `
+    <p><button type="button" class="btn orange" id="adminTestLoginBtn">Entrar com login de teste (Teste / 123)</button></p>`;
   app.innerHTML = `
     <h1>Administração</h1>
-    <p class="lead">Entre com o e-mail e a senha do painel criados pela dona no primeiro acesso. Para testar: e-mail <strong>Teste</strong>, senha <strong>123</strong>.</p>
+    <p class="lead">${lead}</p>
     <div id="adminLoginMsg"></div>
     <form id="adminLoginForm" class="card">
       <label for="aEmail">E-mail do painel</label>
@@ -698,8 +949,9 @@ function renderAdminLogin() {
       <input id="aPass" type="password" required autocomplete="current-password">
       <button type="submit" class="btn">Entrar no painel</button>
     </form>
-    <p><button type="button" class="btn orange" id="adminTestLoginBtn">Entrar com login de teste (Teste / 123)</button></p>`;
-  $("#adminTestLoginBtn").addEventListener("click", async () => {
+    ${testBtn}`;
+  const testBtnEl = $("#adminTestLoginBtn");
+  if (testBtnEl) testBtnEl.addEventListener("click", async () => {
     const box = $("#adminLoginMsg");
     try {
       const r = await Api.adminLogin({ email: "Teste", password: "123" });
@@ -800,8 +1052,10 @@ async function renderTripForm(editTripId) {
       description: $("#tDesc").value, photos: tripFormPhotos, imageUrl: tripFormPhotos[0] || null,
     };
     try {
-      if (t) await Api.adminUpdateTrip({ token: s.adminToken, tripId: t.id, trip });
-      else await Api.adminCreateTrip({ token: s.adminToken, trip });
+      let r;
+      if (t) r = await Api.adminUpdateTrip({ token: s.adminToken, tripId: t.id, trip });
+      else r = await Api.adminCreateTrip({ token: s.adminToken, trip });
+      if (r && r.photoWarnings && r.photoWarnings.length) pendingPhotoWarnings = r.photoWarnings;
       adminTab = "viagens";
       render();
     } catch (err) { $("#tripFormMsg").innerHTML = alertHtml(err.message); }
