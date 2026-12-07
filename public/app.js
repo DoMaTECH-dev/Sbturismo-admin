@@ -924,8 +924,21 @@ function renderAdminLogin() {
     <p><button type="button" class="btn orange" id="adminTestLoginBtn">Entrar com login de teste (Teste / 123)</button></p>`;
   app.innerHTML = `
     <div id="adminLoginMsg"></div>
+    <div class="cartoon-bus" aria-hidden="true">
+      <svg viewBox="0 0 340 140" role="img" aria-label="Ônibus da SB Turismo">
+        <rect x="12" y="22" width="316" height="86" rx="20" fill="#e8590c" stroke="#c94a08" stroke-width="3"/>
+        <rect x="30" y="36" width="62" height="32" rx="9" fill="#cfeefb"/>
+        <rect x="108" y="36" width="62" height="32" rx="9" fill="#cfeefb"/>
+        <rect x="186" y="36" width="62" height="32" rx="9" fill="#cfeefb"/>
+        <rect x="264" y="36" width="44" height="32" rx="9" fill="#cfeefb"/>
+        <rect x="12" y="76" width="316" height="12" fill="#0f3d4a"/>
+        <text x="170" y="100" text-anchor="middle" font-size="15" font-weight="800" fill="#ffffff" font-family="system-ui, sans-serif">SB TURISMO</text>
+        <circle cx="86" cy="112" r="17" fill="#16262e"/><circle cx="86" cy="112" r="8" fill="#d7dee2"/>
+        <circle cx="254" cy="112" r="17" fill="#16262e"/><circle cx="254" cy="112" r="8" fill="#d7dee2"/>
+        <circle cx="322" cy="66" r="6" fill="#ffe08a"/>
+      </svg>
+    </div>
     <form id="adminLoginForm" class="card login-anim">
-      <span class="login-bus" aria-hidden="true">🚌</span>
       <div class="login-brand"><span class="logo">SB <span>Turismo</span></span><span class="tagline">Painel de administração</span></div>
       <label for="aEmail">E-mail do painel</label>
       <input id="aEmail" type="text" required autocomplete="username">
@@ -935,7 +948,7 @@ function renderAdminLogin() {
         <button type="submit" class="btn">Entrar no painel</button>
         <a class="btn secondary" href="${CLIENT_SITE_URL}">Voltar ao site</a>
       </div>
-      <p class="login-foot">SB Turismo — painel administrativo<br>Copyright 2026 Todos os direitos reservados<br><strong>Desenvolvido por DoMa TECH</strong></p>
+      <p class="login-foot">SB Turismo — painel administrativo<br>Copyright 2026 Todos os direitos reservados<br><strong>Desenvolvido por <a class="wa-link" href="https://wa.me/5549991001798" target="_blank" rel="noopener">DoMa TECH</a></strong></p>
     </form>
     ${testBtn}`;
   const testBtnEl = $("#adminTestLoginBtn");

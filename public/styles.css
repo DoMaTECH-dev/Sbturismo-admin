@@ -327,13 +327,15 @@ body { min-height: 100dvh; display: flex; flex-direction: column; }
 #app.login-screen { justify-content: center; }
 .footer { margin-top: auto; }
 
-/* Animação de entrada do login — turismo, simples e rápida: o cartão
-   sobe suave e um ônibus atravessa o topo dele uma vez. */
+/* Animação de entrada do login da dona: um ônibus cartoon atravessa a
+   tela, para no meio com o login e o cartão aparece em seguida. */
 @keyframes loginIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes busDrive { 0% { left: -10%; opacity: 0; } 15% { opacity: 1; } 100% { left: 104%; opacity: 0; } }
-.login-anim { position: relative; overflow: hidden; animation: loginIn .45s ease-out both; }
-.login-bus { position: absolute; top: 6px; left: -10%; font-size: 22px; color: #e8590c; animation: busDrive 2.4s ease-out .1s both; pointer-events: none; }
-@media (prefers-reduced-motion: reduce) { .login-anim, .login-bus { animation: none; } }
+@keyframes busArrive { 0% { transform: translateX(-120vw); } 70% { transform: translateX(0); } 82% { transform: translateX(8px); } 100% { transform: translateX(0); } }
+.cartoon-bus { width: min(340px, 88%); margin: 0 auto 4px; animation: busArrive 1.8s cubic-bezier(.2,.7,.3,1) both; }
+.cartoon-bus svg { width: 100%; height: auto; display: block; }
+#app.login-screen { overflow: hidden; }
+.login-anim { position: relative; overflow: hidden; animation: loginIn .5s ease-out 1.4s both; }
+@media (prefers-reduced-motion: reduce) { .login-anim, .cartoon-bus { animation: none; } }
 
 /* Login em UM quadrado só: o cabeçalho e o rodapé separados somem na tela
    de login e tudo vai para dentro do cartão — logo, título e formulário —
@@ -352,3 +354,7 @@ body.login-page .topbar, body.login-page .footer { display: none; }
 /* Botões do login lado a lado: "Entrar no painel" e "Voltar ao site". */
 .login-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
 .login-actions .btn { margin: 0; }
+
+/* "DoMa TECH" verde como o botão do WhatsApp, com link para o WhatsApp. */
+.wa-link { color: #14632a; text-decoration: none; }
+.wa-link:hover { text-decoration: underline; }
