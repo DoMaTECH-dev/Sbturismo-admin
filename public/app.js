@@ -930,7 +930,6 @@ function renderAdminLogin() {
   const testBtn = FB ? "" : `
     <p><button type="button" class="btn orange" id="adminTestLoginBtn">Entrar com login de teste (Teste / 123)</button></p>`;
   app.innerHTML = `
-    <h1>Administração</h1>
     <div id="adminLoginMsg"></div>
     <form id="adminLoginForm" class="card">
       <label for="aEmail">E-mail do painel</label>
