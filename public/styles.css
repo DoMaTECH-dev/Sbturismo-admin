@@ -358,3 +358,19 @@ body.login-page .topbar, body.login-page .footer { display: none; }
 /* "DoMa TECH" verde como o botão do WhatsApp, com link para o WhatsApp. */
 .wa-link { color: #14632a; text-decoration: none; }
 .wa-link:hover { text-decoration: underline; }
+
+/* No celular, os dois botões do login ficam menores e lado a lado. */
+@media (max-width: 600px) {
+  .login-actions { flex-wrap: nowrap; gap: 8px; }
+  .login-actions .btn { flex: 1 1 0; padding: 10px 6px; font-size: 14px; white-space: nowrap; }
+}
+
+/* Passageiros do ônibus: viram a cabeça de um lado para o outro e dão tchau. */
+.passenger { animation: headTurn 2.6s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 60%; }
+.passenger.p2 { animation-delay: .4s; }
+.passenger.p3 { animation-delay: .8s; }
+.passenger.p4 { animation-delay: 1.2s; }
+.wave { animation: waveHand .7s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 100%; }
+@keyframes headTurn { from { transform: rotate(-7deg); } to { transform: rotate(8deg); } }
+@keyframes waveHand { from { transform: rotate(-18deg); } to { transform: rotate(28deg); } }
+@media (prefers-reduced-motion: reduce) { .passenger, .wave { animation: none; } }
