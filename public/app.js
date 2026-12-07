@@ -915,6 +915,18 @@ function renderAdminSetup() {
   });
 }
 
+
+/* Quando o acesso do login passa: fumaça atrás do ônibus, ele arranca
+   para a frente e só então o painel abre. */
+function busDepart(next) {
+  const bus = document.querySelector(".cartoon-bus");
+  const form = document.querySelector("#adminLoginForm");
+  if (!bus) return next();
+  bus.classList.add("departing");
+  if (form) form.classList.add("leaving");
+  setTimeout(next, 1250);
+}
+
 function renderAdminLogin() {
   app.classList.add("login-screen");
   document.body.classList.add("login-page");
@@ -926,6 +938,11 @@ function renderAdminLogin() {
     <div id="adminLoginMsg"></div>
     <div class="cartoon-bus" aria-hidden="true">
       <svg viewBox="0 0 340 140" role="img" aria-label="Ônibus da SB Turismo">
+        <g class="smoke" aria-hidden="true">
+          <circle class="puff p1" cx="10" cy="118" r="7" fill="#c9ced2"/>
+          <circle class="puff p2" cx="17" cy="121" r="5" fill="#d8dde0"/>
+          <circle class="puff p3" cx="5" cy="115" r="6" fill="#c9ced2"/>
+        </g>
         <rect x="12" y="22" width="316" height="86" rx="20" fill="#e8590c" stroke="#c94a08" stroke-width="3"/>
         <rect x="30" y="36" width="62" height="32" rx="9" fill="#cfeefb"/>
         <rect x="108" y="36" width="62" height="32" rx="9" fill="#cfeefb"/>
@@ -984,14 +1001,14 @@ function renderAdminLogin() {
     const box = $("#adminLoginMsg");
     try {
       const r = await Api.adminLogin({ email: "Teste", password: "123" });
-      adminAuthed = true; adminEmail = r.email; render();
+      adminAuthed = true; adminEmail = r.email; busDepart(render);
     } catch (err) { box.innerHTML = alertHtml(err.message); }
   });
   $("#adminLoginForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
       const r = await Api.adminLogin({ email: $("#aEmail").value, password: $("#aPass").value });
-      adminAuthed = true; adminEmail = r.email; render();
+      adminAuthed = true; adminEmail = r.email; busDepart(render);
     } catch (err) { $("#adminLoginMsg").innerHTML = alertHtml(err.message); }
   });
 }
