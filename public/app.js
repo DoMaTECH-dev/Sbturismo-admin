@@ -932,14 +932,10 @@ function renderAdminSetup() {
 function renderAdminLogin() {
   // No modo Firebase o login é a conta da dona no Firebase Auth — não há
   // login de teste nem criação de acesso nesta tela.
-  const lead = FB
-    ? `Entre com o e-mail e a senha do painel.`
-    : `Entre com o e-mail e a senha do painel criados pela dona no primeiro acesso. Para testar: e-mail <strong>Teste</strong>, senha <strong>123</strong>.`;
   const testBtn = FB ? "" : `
     <p><button type="button" class="btn orange" id="adminTestLoginBtn">Entrar com login de teste (Teste / 123)</button></p>`;
   app.innerHTML = `
     <h1>Administração</h1>
-    <p class="lead">${lead}</p>
     <div id="adminLoginMsg"></div>
     <form id="adminLoginForm" class="card">
       <label for="aEmail">E-mail do painel</label>
