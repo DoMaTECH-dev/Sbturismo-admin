@@ -742,7 +742,6 @@ async function renderAdmin() {
 
   app.innerHTML = `
     <h1>Painel de administração</h1>
-    <p class="muted">Logado como ${esc(adminEmail || "")}${FB ? "" : " · modo local (teste)"}</p>
     ${adminDetail ? `<button type="button" class="btn back small" id="backAdminBtn"><span class="back-arrow" aria-hidden="true">←</span> Voltar</button>` : ""}
     <div class="tabs">
       <button type="button" class="tab ${adminTab === "resumo" && !adminDetail ? "active" : ""}" data-tab="resumo">Resumo</button>
