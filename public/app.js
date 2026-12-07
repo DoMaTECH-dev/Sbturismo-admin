@@ -1,0 +1,814 @@
+/* ============================================================================
+   SB Turismo — Painel de administração (site SEPARADO do site do cliente)
+   ----------------------------------------------------------------------------
+   Site só de administração: abre na tela de login, sem nenhuma parte do
+   site do cliente. O cliente nunca vê este site: não há link para cá no
+   site de viagens, e este painel não mostra viagens para reservar.
+
+   MODO LOCAL (padrão): os dados ficam no navegador (localStorage), na
+   MESMA chave do site do cliente (sbviagens_db_v1). Na mesma origem
+   (mesmo site) os dois apps enxergam o mesmo banco. Mas ATENÇÃO: como
+   este painel é um site SEPARADO (outra origem no GitHub Pages), o
+   localStorage NÃO é compartilhado entre os dois sites — cada um vê
+   só o seu próprio banco. Para os cadastros do cliente chegarem aqui
+   de verdade, configure o MODO FIREBASE (ver README.md).
+   MODO FIREBASE: preencha `public/firebase-config.js` com
+   `functionsBaseUrl` (URL das Cloud Functions, ex.:
+   https://us-central1-sb-viagens.cloudfunctions.net/api). Aí cada ação
+   abaixo é enviada para o servidor, que guarda tudo no Firestore — o
+   mesmo banco do site do cliente. As ações usadas aqui são as MESMAS
+   do app do cliente (functions/index.js do repositório Sbviagens):
+   adminstatus, adminsetup, adminlogin, adminoverview, admincreatetrip,
+   adminupdatetrip, admindeletetrip, admincanceltrip,
+   admintrippassengers, adminsetpaymentstatus, logout. Nenhum endpoint
+   novo foi inventado.
+   Login de teste (só no modo local, nunca no Firebase): e-mail "Teste",
+   senha "123" — senha fraca, só para testar. Crie o acesso próprio da
+   dona e remova o login de teste antes do uso real (ver README.md).
+   ============================================================================ */
+"use strict";
+
+/* ------------------------------ utilidades ------------------------------ */
+const $ = (sel) => document.querySelector(sel);
+const app = $("#app");
+const nav = $("#topNav");
+
+const DB_KEY = "sbviagens_db_v1";
+const SESSION_KEY = "sbviagens_session_v1";
+const ORIGIN = "Santa Cecília";
+const ORIGIN_STATE = "SC";
+/* Site do cliente (só para o botão "Ver site do cliente" no fim do painel). */
+const CLIENT_SITE_URL = "https://domatech-dev.github.io/Sbviagens/";
+
+function uid() {
+  return "id_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+}
+function token() {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+function money(cents) {
+  return (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+function fmtDate(iso) {
+  if (!iso) return "—";
+  const [y, m, d] = iso.split("-");
+  return `${d}/${m}/${y}`;
+}
+function fmtDuration(min) {
+  const n = Number(min) || 0;
+  const h = Math.floor(n / 60), m = n % 60;
+  return m ? `${h}h${String(m).padStart(2, "0")}` : `${h}h`;
+}
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function digits(s) { return String(s || "").replace(/\D/g, ""); }
+function isEmail(s) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(s || "").trim()); }
+function waLink(phone) {
+  let d = digits(phone);
+  if (d.length >= 10 && d.length <= 11 && !d.startsWith("55")) d = "55" + d;
+  return "https://wa.me/" + d;
+}
+async function sha256(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+function bookingCode() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let out = "";
+  for (let i = 0; i < 8; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return out;
+}
+function tripIdFor(t) {
+  const slug = (s) => String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return `${slug(t.origin)}-${slug(t.destination)}|${t.date}|${t.departTime}`;
+}
+
+/* ------------------------------ banco local ------------------------------
+   Mesmo esquema do site do cliente (mesma chave sbviagens_db_v1): viagens,
+   contas de viajante, reservas e o acesso do painel. No modo local, na
+   primeira abertura, são semeadas as mesmas 3 viagens de teste do site do
+   cliente, só para testar o painel sem o Firebase. */
+function emptyDb() {
+  return { trips: [], accounts: [], bookings: [], admin: null, seededTestTrips: false };
+}
+const TEST_TRIPS = [
+  {
+    destination: "Beto Carrero", destinationState: "SC", date: "2026-12-19", departTime: "06:00",
+    durationMinutes: 180, priceCents: 12990, busClass: "Executivo", totalSeats: 46, minPeople: 20,
+    description: "Saída de Santa Cecília (SC) com destino ao Beto Carrero, em Penha (SC). Dia de parque com ônibus executivo, embarque no ponto combinado e paradas programadas no caminho. A viagem só acontece quando o grupo fecha o número mínimo de pessoas.",
+    amenities: ["Ar-condicionado", "Poltronas reclináveis", "Wi-Fi", "Banheiro a bordo"],
+    photos: ["images/beto-carrero.jpg"],
+  },
+  {
+    destination: "Gramado", destinationState: "RS", date: "2026-12-20", departTime: "07:00",
+    durationMinutes: 360, priceCents: 18990, busClass: "Executivo", totalSeats: 46, minPeople: 20,
+    description: "Saída de Santa Cecília (SC) com destino a Gramado (RS). Viagem de ônibus executivo, com paradas programadas, para curtir a cidade, a gastronomia e os pontos turísticos. A viagem só acontece quando o grupo fecha o número mínimo de pessoas.",
+    amenities: ["Ar-condicionado", "Poltronas reclináveis", "Wi-Fi", "Banheiro a bordo"],
+    photos: ["images/gramado.jpg"],
+  },
+  {
+    destination: "Rio de Janeiro", destinationState: "RJ", date: "2026-12-18", departTime: "00:58",
+    durationMinutes: 840, priceCents: 27000, busClass: "Executivo", totalSeats: 46, minPeople: 20,
+    description: "Saída de Santa Cecília (SC) com destino ao Rio de Janeiro. Viagem de ônibus executivo, com paradas programadas no caminho. O embarque é no ponto combinado e o grupo só viaja quando fecha o número mínimo de pessoas.",
+    amenities: ["Ar-condicionado", "Poltronas reclináveis", "Wi-Fi", "Banheiro a bordo"],
+    photos: ["images/rio-de-janeiro.jpg"],
+  },
+];
+function seedTestTrips(db) {
+  if (db.trips.length) return;
+  const now = new Date().toISOString();
+  db.trips = TEST_TRIPS.map((t) => {
+    const trip = validateTripInput({ origin: ORIGIN, originState: ORIGIN_STATE, ...t }, true);
+    trip.id = tripIdFor(trip);
+    trip.cancelled = false;
+    trip.createdAt = now;
+    return trip;
+  });
+  db.seededTestTrips = true;
+}
+const TEST_TRAVELER = {
+  name: "Teste", email: "teste@sbviagens.com",
+  passHash: "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3",
+  cpf: "123.456.789-09", phone: "(49) 99999-9999", birthDate: "1990-01-01",
+};
+function seedTestTraveler(db) {
+  if (db.accounts.some((a) => a.email === TEST_TRAVELER.email)) return;
+  db.accounts.push({ id: "test_traveler", ...TEST_TRAVELER, createdAt: new Date().toISOString() });
+}
+function needsSeed(db) {
+  if (db.trips.length) return false;
+  if (!db.seededTestTrips) return true;
+  return !db.admin && !db.accounts.length && !db.bookings.length;
+}
+function loadDb() {
+  try {
+    const raw = localStorage.getItem(DB_KEY);
+    if (!raw) {
+      const db = emptyDb();
+      seedTestTrips(db);
+      seedTestTraveler(db);
+      saveDb(db);
+      return db;
+    }
+    const db = JSON.parse(raw);
+    const out = { trips: db.trips || [], accounts: db.accounts || [], bookings: db.bookings || [], admin: db.admin || null, seededTestTrips: !!db.seededTestTrips };
+    if (out.trips.length && !out.seededTestTrips) out.seededTestTrips = true;
+    if (needsSeed(out)) seedTestTrips(out);
+    seedTestTraveler(out);
+    saveDb(out);
+    return out;
+  } catch {
+    const db = emptyDb();
+    seedTestTrips(db);
+    seedTestTraveler(db);
+    try { saveDb(db); } catch {}
+    return db;
+  }
+}
+function saveDb(db) { localStorage.setItem(DB_KEY, JSON.stringify(db)); }
+function getSession() {
+  try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "{}"); } catch { return {}; }
+}
+function setSession(s) { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); }
+
+function tripStats(db, trip) {
+  const confirmed = db.bookings.filter((b) => b.tripId === trip.id && !b.cancelled);
+  const confirmedPeople = confirmed.length;
+  const peopleNeeded = Math.max(0, trip.minPeople - confirmedPeople);
+  const seatsLeft = Math.max(0, trip.totalSeats - confirmed.length);
+  const groupStatus = confirmedPeople >= trip.minPeople ? "confirmada" : "formando";
+  const progress = trip.minPeople > 0 ? Math.min(100, Math.round((confirmedPeople / trip.minPeople) * 100)) : 100;
+  return { confirmedPeople, peopleNeeded, seatsLeft, groupStatus, progress };
+}
+function tripWithStats(db, trip) {
+  return { ...trip, ...tripStats(db, trip) };
+}
+function tripPhotos(t) {
+  const list = Array.isArray(t.photos) ? t.photos.filter((p) => typeof p === "string" && p.trim()) : [];
+  if (list.length) return list;
+  return t.imageUrl ? [t.imageUrl] : [];
+}
+function publicTrip(db, trip) {
+  const t = tripWithStats(db, trip);
+  const photos = tripPhotos(t);
+  return { ...t, photos, imageUrl: photos[0] || null };
+}
+function publicAccount(a) {
+  return { id: a.id, name: a.name, email: a.email, cpf: a.cpf, phone: a.phone, birthDate: a.birthDate };
+}
+function publicBooking(db, b) {
+  const trip = db.trips.find((t) => t.id === b.tripId);
+  return {
+    id: b.id, code: b.code, tripId: b.tripId, seat: b.seat,
+    paymentMethod: b.paymentMethod, paymentStatus: b.paymentStatus,
+    traveler: { ...b.traveler }, amountCents: b.amountCents,
+    cancelled: b.cancelled, createdAt: b.createdAt,
+    trip: trip ? { destination: trip.destination, destinationState: trip.destinationState, date: trip.date, departTime: trip.departTime, ...tripStats(db, trip) } : null,
+  };
+}
+
+/* ------------------------------ API (só administração) ------------------------------
+   Mesmos endpoints do app do cliente (functions/index.js do repositório
+   Sbviagens). No modo Firebase cada ação vira POST /<ação> nas Cloud
+   Functions; no modo local a mesma lógica roda sobre o localStorage. */
+const REMOTE = (window.SB_FIREBASE && window.SB_FIREBASE.functionsBaseUrl) || "";
+async function callRemote(action, body) {
+  const res = await fetch(REMOTE.replace(/\/$/, "") + "/" + action, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.ok === false) throw new Error(data.error || ("Falha na ação " + action));
+  return data;
+}
+
+const Api = {
+  async adminStatus({ token: tok }) {
+    if (REMOTE) return callRemote("adminstatus", { token: tok });
+    const db = loadDb();
+    const s = getSession();
+    const email = db.admin ? db.admin.email : (s.adminTest ? "teste@sbviagens.com" : null);
+    return { ok: true, configured: !!db.admin, email, isAdmin: !!(tok && s.adminToken === tok) };
+  },
+  async adminSetup({ email, password }) {
+    if (REMOTE) return callRemote("adminsetup", { email, password });
+    email = String(email || "").trim().toLowerCase();
+    if (!isEmail(email)) throw new Error("Informe um e-mail válido para o painel.");
+    if (!password || password.length < 6) throw new Error("A senha do painel precisa ter pelo menos 6 caracteres.");
+    const db = loadDb();
+    if (db.admin) throw new Error("O acesso do painel já foi criado. Faça login.");
+    db.admin = { email, passHash: await sha256(password) };
+    saveDb(db);
+    const tok = token();
+    const s = getSession(); s.adminToken = tok; delete s.adminTest; setSession(s);
+    return { ok: true, token: tok, email };
+  },
+  async adminLogin({ email, password }) {
+    if (REMOTE) return callRemote("adminlogin", { email, password });
+    email = String(email || "").trim().toLowerCase();
+    // Login de teste (só no modo local, nunca no Firebase): e-mail "Teste"
+    // (ou "teste@sbviagens.com") e senha "123". Senha fraca, só para testar
+    // — a dona deve criar o acesso próprio e tirar o teste antes do uso real.
+    if ((email === "teste" || email === "teste@sbviagens.com") && String(password || "") === "123") {
+      const tok = token();
+      const s = getSession(); s.adminToken = tok; s.adminTest = true; setSession(s);
+      return { ok: true, token: tok, email: "teste@sbviagens.com", testLogin: true };
+    }
+    if (email === "teste" || email === "teste@sbviagens.com") throw new Error("E-mail ou senha do painel incorretos.");
+    const db = loadDb();
+    if (!db.admin) throw new Error("O acesso do painel ainda não foi criado. Crie-o no primeiro acesso.");
+    if (db.admin.email !== email || db.admin.passHash !== (await sha256(password || ""))) throw new Error("E-mail ou senha do painel incorretos.");
+    const tok = token();
+    const s = getSession(); s.adminToken = tok; delete s.adminTest; setSession(s);
+    return { ok: true, token: tok, email };
+  },
+  async logout({ token: tok }) {
+    if (REMOTE) return callRemote("logout", { token: tok });
+    const s = getSession();
+    if (s.adminToken === tok) { delete s.adminToken; delete s.adminTest; }
+    setSession(s);
+    return { ok: true };
+  },
+  async adminOverview({ token: tok }) {
+    if (REMOTE) return callRemote("adminoverview", { token: tok });
+    const db = requireAdmin(dbOrThrow(tok));
+    const trips = db.trips.filter((t) => !t.cancelled).map((t) => publicTrip(db, t));
+    const bookings = db.bookings.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((b) => publicBooking(db, b));
+    const confirmed = bookings.filter((b) => !b.cancelled);
+    const paidCents = confirmed.filter((b) => b.paymentStatus === "pago").reduce((n, b) => n + b.amountCents, 0);
+    const pendingCents = confirmed.filter((b) => b.paymentStatus === "pendente").reduce((n, b) => n + b.amountCents, 0);
+    const travelers = db.accounts.map((a) => publicAccount(a));
+    return {
+      ok: true,
+      stats: {
+        activeTrips: trips.length,
+        confirmedBookings: confirmed.length,
+        confirmedPeople: confirmed.length,
+        travelers: travelers.length,
+        revenueCents: paidCents, paidCents, pendingCents,
+        totalCents: paidCents + pendingCents,
+      },
+      trips, bookings, travelers,
+    };
+  },
+  async adminCreateTrip({ token: tok, trip }) {
+    if (REMOTE) return callRemote("admincreatetrip", { token: tok, trip });
+    const db = requireAdmin(dbOrThrow(tok));
+    const t = validateTripInput(trip, true);
+    t.id = tripIdFor(t);
+    if (db.trips.some((x) => x.id === t.id && !x.cancelled)) throw new Error("Já existe uma viagem nessa data e horário para esse destino.");
+    t.cancelled = false; t.createdAt = new Date().toISOString();
+    db.trips.push(t);
+    saveDb(db);
+    return { ok: true, trip: publicTrip(db, t) };
+  },
+  async adminUpdateTrip({ token: tok, tripId, trip }) {
+    if (REMOTE) return callRemote("adminupdatetrip", { token: tok, tripId, trip });
+    const db = requireAdmin(dbOrThrow(tok));
+    const existing = db.trips.find((t) => t.id === tripId);
+    if (!existing) throw new Error("Viagem não encontrada.");
+    const t = validateTripInput({ ...existing, ...trip }, false);
+    t.id = existing.id; t.cancelled = existing.cancelled; t.createdAt = existing.createdAt;
+    Object.assign(existing, t);
+    saveDb(db);
+    return { ok: true, trip: publicTrip(db, existing) };
+  },
+  async adminDeleteTrip({ token: tok, tripId }) {
+    if (REMOTE) return callRemote("admindeletetrip", { token: tok, tripId });
+    const db = requireAdmin(dbOrThrow(tok));
+    const trip = db.trips.find((t) => t.id === tripId);
+    if (!trip) throw new Error("Viagem não encontrada.");
+    const hasAccountBooking = db.bookings.some((b) => b.tripId === tripId && b.accountId && !b.cancelled);
+    if (hasAccountBooking) throw new Error("Essa viagem tem reserva de viajante com conta. Cancele a viagem em vez de excluir, para não apagar o registro do viajante.");
+    db.bookings = db.bookings.filter((b) => b.tripId !== tripId);
+    db.trips = db.trips.filter((t) => t.id !== tripId);
+    saveDb(db);
+    return { ok: true };
+  },
+  async adminCancelTrip({ token: tok, tripId }) {
+    if (REMOTE) return callRemote("admincanceltrip", { token: tok, tripId });
+    const db = requireAdmin(dbOrThrow(tok));
+    const trip = db.trips.find((t) => t.id === tripId);
+    if (!trip) throw new Error("Viagem não encontrada.");
+    trip.cancelled = true;
+    saveDb(db);
+    return { ok: true };
+  },
+  async adminTripPassengers({ token: tok, tripId }) {
+    if (REMOTE) return callRemote("admintrippassengers", { token: tok, tripId });
+    const db = requireAdmin(dbOrThrow(tok));
+    const trip = db.trips.find((t) => t.id === tripId);
+    if (!trip) throw new Error("Viagem não encontrada.");
+    const passengers = db.bookings.filter((b) => b.tripId === tripId).sort((a, b) => a.seat - b.seat).map((b) => publicBooking(db, b));
+    return { ok: true, trip: publicTrip(db, trip), passengers };
+  },
+  async adminSetPaymentStatus({ token: tok, bookingId, paymentStatus }) {
+    if (REMOTE) return callRemote("adminsetpaymentstatus", { token: tok, bookingId, paymentStatus });
+    const db = requireAdmin(dbOrThrow(tok));
+    if (!["pago", "pendente"].includes(paymentStatus)) throw new Error("Status inválido.");
+    const booking = db.bookings.find((b) => b.id === bookingId);
+    if (!booking) throw new Error("Reserva não encontrada.");
+    booking.paymentStatus = paymentStatus;
+    saveDb(db);
+    return { ok: true, booking: publicBooking(db, booking) };
+  },
+};
+
+function dbOrThrow(tok) {
+  const s = getSession();
+  if (!tok || s.adminToken !== tok) throw new Error("Acesso de administração necessário.");
+  return loadDb();
+}
+function requireAdmin(db) {
+  const s = getSession();
+  if (!s.adminToken) throw new Error("Acesso de administração necessário.");
+  return db;
+}
+
+function validateTripInput(input, isNew) {
+  const t = { ...input };
+  t.origin = ORIGIN; t.originState = ORIGIN_STATE;
+  t.destination = String(t.destination || "").trim();
+  t.destinationState = String(t.destinationState || "").trim() || "SC";
+  if (t.destination.length < 2 || t.destination.length > 60) throw new Error("Informe o destino da viagem.");
+  if (!t.date || !/^\d{4}-\d{2}-\d{2}$/.test(t.date)) throw new Error("Informe a data da viagem.");
+  if (!t.departTime || !/^\d{2}:\d{2}$/.test(t.departTime)) throw new Error("Informe o horário de saída.");
+  t.durationMinutes = Number(t.durationMinutes);
+  if (!t.durationMinutes || t.durationMinutes < 30 || t.durationMinutes > 2400) throw new Error("A duração precisa ser de 30 a 2400 minutos.");
+  t.priceCents = Math.round(Number(t.priceCents));
+  if (!t.priceCents || t.priceCents < 100) throw new Error("O preço precisa ser de pelo menos R$ 1,00.");
+  t.busClass = String(t.busClass || "Executivo").trim().slice(0, 30) || "Executivo";
+  t.totalSeats = Number(t.totalSeats);
+  if (!t.totalSeats || t.totalSeats < 10 || t.totalSeats > 60) throw new Error("O ônibus precisa ter de 10 a 60 assentos.");
+  t.minPeople = Number(t.minPeople);
+  if (!t.minPeople || t.minPeople < 1 || t.minPeople > 60) throw new Error("O mínimo de pessoas precisa ser de 1 a 60.");
+  t.description = String(t.description || "").slice(0, 2000);
+  t.amenities = Array.isArray(t.amenities) ? t.amenities.filter(Boolean).slice(0, 8).map((a) => String(a).slice(0, 40)) : [];
+  t.arriveTime = String(t.arriveTime || "").trim();
+  t.arriveNextDay = !!t.arriveNextDay;
+  /* Portfólio de fotos: no máximo 10 fotos por viagem. */
+  t.photos = Array.isArray(t.photos) ? t.photos.filter((p) => typeof p === "string" && p.trim()).slice(0, 10) : [];
+  t.imageUrl = t.photos[0] || t.imageUrl || null;
+  if (t.photos.length === 0 && t.imageUrl) t.photos = [t.imageUrl];
+  /* A chegada é sempre recalculada a partir da saída + duração, para a
+     edição (mudar a saída ou a duração) nunca deixar uma chegada velha. */
+  {
+    const [h, m] = t.departTime.split(":").map(Number);
+    const total = h * 60 + m + t.durationMinutes;
+    t.arriveTime = String(Math.floor((total / 60) % 24)).padStart(2, "0") + ":" + String(total % 60).padStart(2, "0");
+    t.arriveNextDay = total >= 24 * 60;
+  }
+  return t;
+}
+
+/* Foto da viagem: compacta no navegador (máx. 1200px, JPEG 0,8) para caber no banco. */
+function processPhoto(file) {
+  return new Promise((resolve, reject) => {
+    if (!file) return resolve(null);
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) return reject(new Error("A foto precisa ser JPG, PNG ou WebP."));
+    if (file.size > 6 * 1024 * 1024) return reject(new Error("A foto precisa ter no máximo 6 MB."));
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Não consegui ler essa foto."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Não consegui abrir essa foto."));
+      img.onload = () => {
+        const max = 1200;
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.8));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/* ------------------------------ telas (UI) ------------------------------ */
+let adminAuthed = false;
+let adminEmail = null;
+let adminTab = "resumo";
+let adminDetail = null; // {kind:'trips'|'bookings'|'people'|'revenue'|'passengers', tripId?}
+let adminShowTestLogin = false;
+let tripFormPhotos = []; // portfólio de fotos do formulário (a 1ª é a capa)
+
+function alertHtml(msg, kind) {
+  return msg ? `<div class="alert ${kind || "error"}" role="alert">${esc(msg)}</div>` : "";
+}
+function renderNav() {
+  nav.innerHTML = adminAuthed
+    ? `<span class="nav-name">${esc(adminEmail || "")}</span><button type="button" class="btn orange small" id="navLogoutBtn">Sair</button>`
+    : `<span class="nav-name">Área administrativa</span>`;
+  const out = $("#navLogoutBtn");
+  if (out) out.addEventListener("click", async () => {
+    const s = getSession();
+    await Api.logout({ token: s.adminToken }).catch(() => {});
+    adminAuthed = false; adminEmail = null; adminTab = "resumo"; adminDetail = null;
+    render();
+  });
+}
+
+async function render() {
+  renderNav();
+  const s = getSession();
+  if (!adminAuthed) {
+    const st = await Api.adminStatus({ token: s.adminToken || null }).catch(() => ({ configured: false, isAdmin: false }));
+    if (st.configured) adminShowTestLogin = false;
+    if (!st.configured && !adminShowTestLogin) return renderAdminSetup();
+    return renderAdminLogin();
+  }
+  return renderAdmin();
+}
+
+async function renderAdmin() {
+  const s = getSession();
+  const ov = await Api.adminOverview({ token: s.adminToken });
+  const stats = ov.stats;
+  const trips = ov.trips, bookings = ov.bookings, travelers = ov.travelers;
+
+  let body = "";
+  if (adminDetail) {
+    body = renderAdminDetail(adminDetail, { trips, bookings, travelers, stats });
+  } else if (adminTab === "resumo") {
+    body = `
+      <div class="stat-grid">
+        <button type="button" class="stat" data-detail="trips"><span class="num">${stats.activeTrips}</span><br><span class="lbl">Viagens ativas</span></button>
+        <button type="button" class="stat" data-detail="bookings"><span class="num">${stats.confirmedBookings}</span><br><span class="lbl">Reservas confirmadas</span></button>
+        <button type="button" class="stat" data-detail="people"><span class="num">${stats.confirmedPeople}</span><br><span class="lbl">Pessoas confirmadas</span></button>
+        <button type="button" class="stat" data-detail="travelers"><span class="num">${stats.travelers}</span><br><span class="lbl">Viajantes cadastrados</span></button>
+      </div>
+      <button type="button" class="stat revenue-stat" data-detail="revenue"><span class="lbl">Receita (teste)</span><span class="num">${money(stats.revenueCents)}</span></button>
+      <p class="muted">Cada viagem só acontece quando o grupo fecha o mínimo de pessoas. Acompanhe o andamento de cada grupo na aba Viagens. Toque num cartão para abrir as informações.</p>`;
+  } else if (adminTab === "viagens") {
+    body = `
+      <button type="button" class="btn" id="newTripBtn">+ Nova viagem única</button>
+      <button type="button" class="btn secondary" id="exampleTripBtn">Criar viagem de exemplo</button>
+      <div id="tripFormSlot"></div>
+      <div id="adminMsg"></div>
+      ${trips.length === 0 ? `<div class="card"><p>Nenhuma viagem cadastrada. Crie a primeira viagem única — ela aparece no site do cliente para os viajantes.</p></div>` : trips.map((t) => `
+        <article class="card">
+          ${t.imageUrl ? `<img class="trip-photo" src="${t.imageUrl}" alt="Foto de ${esc(t.destination)}">` : ""}
+          <div class="route">${esc(t.origin)} → ${esc(t.destination)}</div>
+          <p class="muted">${fmtDate(t.date)} · ${esc(t.departTime)} · ${money(t.priceCents)} · ${t.confirmedPeople}/${t.minPeople} confirmados · ${t.seatsLeft} vagas</p>
+          <div class="progress"><div style="width:${t.progress}%"></div></div>
+          ${t.description ? "" : `<p class="small" style="color:var(--amber)">Sem descrição — escreva como vai ser a viagem.</p>`}
+          <div class="row-actions">
+            <button type="button" class="btn small" data-passengers="${t.id}">Ver clientes da viagem</button>
+            <button type="button" class="btn small secondary" data-edit="${t.id}">Editar viagem</button>
+            <button type="button" class="btn small danger" data-delete="${t.id}">Excluir viagem</button>
+            <button type="button" class="btn small secondary" data-cancel-trip="${t.id}">Cancelar viagem</button>
+          </div>
+        </article>`).join("")}`;
+  } else if (adminTab === "viajantes") {
+    body = travelers.length === 0 ? `<div class="card"><p>Nenhum viajante cadastrado ainda.</p></div>` : `
+      <div class="table-scroll"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Telefone</th><th>CPF</th></tr></thead><tbody>
+      ${travelers.map((a) => `<tr><td data-label="Nome">${esc(a.name)}</td><td data-label="E-mail">${esc(a.email)}</td><td data-label="Telefone">${esc(a.phone)}</td><td data-label="CPF">${esc(a.cpf)}</td></tr>`).join("")}
+      </tbody></table></div>`;
+  }
+
+  app.innerHTML = `
+    <h1>Painel de administração</h1>
+    <p class="muted">Logado como ${esc(adminEmail || "")}${REMOTE ? "" : " · modo local (teste)"}</p>
+    ${adminDetail ? `<button type="button" class="btn back small" id="backAdminBtn"><span class="back-arrow" aria-hidden="true">←</span> Voltar</button>` : ""}
+    <div class="tabs">
+      <button type="button" class="tab ${adminTab === "resumo" && !adminDetail ? "active" : ""}" data-tab="resumo">Resumo</button>
+      <button type="button" class="tab ${adminTab === "viagens" && !adminDetail ? "active" : ""}" data-tab="viagens">Viagens</button>
+      <button type="button" class="tab ${adminTab === "viajantes" && !adminDetail ? "active" : ""}" data-tab="viajantes">Viajantes</button>
+    </div>
+    <div id="adminBody">${body}</div>
+    <div class="admin-exit"><a class="btn back small" href="${CLIENT_SITE_URL}" target="_blank" rel="noopener"><span class="back-arrow" aria-hidden="true">←</span> Ver site do cliente</a><button type="button" class="btn secondary small" id="adminLogoutBtn">Sair do painel</button></div>`;
+
+  $("#adminLogoutBtn").addEventListener("click", async () => {
+    await Api.logout({ token: s.adminToken }).catch(() => {});
+    adminAuthed = false; adminEmail = null; adminTab = "resumo"; adminDetail = null;
+    render();
+  });
+  const back = $("#backAdminBtn");
+  if (back) back.addEventListener("click", () => { adminDetail = null; render(); });
+  app.querySelectorAll("[data-open-trip]").forEach((b) => b.addEventListener("click", () => { adminDetail = { kind: "passengers", tripId: b.dataset.openTrip }; render(); }));
+  app.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => { adminTab = b.dataset.tab; adminDetail = null; render(); }));
+  app.querySelectorAll("[data-detail]").forEach((b) => b.addEventListener("click", () => { adminDetail = { kind: b.dataset.detail }; render(); }));
+
+  if (adminTab === "viagens" && !adminDetail) {
+    const openTripForm = (editTripId) => renderTripForm(editTripId).catch((err) => {
+      const m = $("#adminMsg");
+      if (m) m.innerHTML = alertHtml(err.message);
+    });
+    $("#newTripBtn").addEventListener("click", () => openTripForm(null));
+    $("#exampleTripBtn").addEventListener("click", async () => {
+      try {
+        await Api.adminCreateTrip({
+          token: s.adminToken,
+          trip: { origin: ORIGIN, originState: ORIGIN_STATE, destination: "Rio de Janeiro", destinationState: "RJ", date: "2026-12-18", departTime: "00:58", durationMinutes: 180, priceCents: 27000, busClass: "Executivo", totalSeats: 46, minPeople: 20, description: "Saída de Santa Cecília (SC) com destino ao Rio de Janeiro. Viagem de ônibus executivo, com paradas programadas. O embarque é no ponto combinado e o grupo só viaja quando fecha o número mínimo de pessoas.", amenities: ["Ar-condicionado", "Poltronas reclináveis", "Wi-Fi", "Banheiro a bordo"], photos: ["images/rio-de-janeiro.jpg"], imageUrl: "images/rio-de-janeiro.jpg" },
+        });
+        render();
+      } catch (err) { $("#adminMsg").innerHTML = alertHtml(err.message); }
+    });
+    app.querySelectorAll("[data-passengers]").forEach((b) => b.addEventListener("click", () => { adminDetail = { kind: "passengers", tripId: b.dataset.passengers }; render(); }));
+    app.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => openTripForm(b.dataset.edit)));
+    app.querySelectorAll("[data-delete]").forEach((b) => b.addEventListener("click", async () => {
+      if (!confirm("Excluir esta viagem de vez? Essa ação não pode ser desfeita.")) return;
+      if (!confirm("Confirmar a exclusão da viagem?")) return;
+      try { await Api.adminDeleteTrip({ token: s.adminToken, tripId: b.dataset.delete }); render(); }
+      catch (err) { $("#adminMsg").innerHTML = alertHtml(err.message); }
+    }));
+    app.querySelectorAll("[data-cancel-trip]").forEach((b) => b.addEventListener("click", async () => {
+      if (!confirm("Cancelar esta viagem? Ela sai do catálogo dos viajantes, mas as reservas são preservadas.")) return;
+      try { await Api.adminCancelTrip({ token: s.adminToken, tripId: b.dataset.cancelTrip }); render(); }
+      catch (err) { $("#adminMsg").innerHTML = alertHtml(err.message); }
+    }));
+  }
+  if (adminDetail && adminDetail.kind === "passengers") bindPassengers(adminDetail.tripId);
+}
+
+function renderAdminDetail(detail, data) {
+  const { trips, bookings, travelers } = data;
+  if (detail.kind === "trips") {
+    return `<h2>Viagens ativas (${trips.length})</h2>` + (trips.length ? trips.map((t) => `
+      <article class="card clickable" data-open-trip="${t.id}">
+        <div class="route">${esc(t.origin)} → ${esc(t.destination)}</div>
+        <p class="muted">${fmtDate(t.date)} · ${esc(t.departTime)} · ${money(t.priceCents)} · ${t.confirmedPeople}/${t.minPeople} confirmados</p>
+      </article>`).join("") : `<p class="muted">Nenhuma viagem ativa.</p>`);
+  }
+  if (detail.kind === "bookings") {
+    const list = bookings.filter((b) => !b.cancelled);
+    return `<h2>Reservas confirmadas (${list.length})</h2>` + bookingTable(list, true);
+  }
+  if (detail.kind === "people") {
+    const byTrip = {};
+    bookings.filter((b) => !b.cancelled).forEach((b) => { (byTrip[b.tripId] = byTrip[b.tripId] || []).push(b); });
+    const keys = Object.keys(byTrip);
+    if (!keys.length) return `<h2>Pessoas confirmadas por viagem</h2><p class="muted">Nenhuma pessoa confirmada.</p>`;
+    return `<h2>Pessoas confirmadas por viagem</h2>` + keys.map((tripId) => {
+      const t = trips.find((x) => x.id === tripId);
+      return `<h3>${t ? esc(t.origin) + " → " + esc(t.destination) + " — " + fmtDate(t.date) : esc(tripId)} (${byTrip[tripId].length})</h3>` + bookingTable(byTrip[tripId], true);
+    }).join("");
+  }
+  if (detail.kind === "travelers") {
+    return `<h2>Viajantes cadastrados (${travelers.length})</h2>` + (travelers.length ? `
+      <div class="table-scroll"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Telefone</th><th>CPF</th></tr></thead><tbody>
+      ${travelers.map((a) => `<tr><td data-label="Nome">${esc(a.name)}</td><td data-label="E-mail">${esc(a.email)}</td><td data-label="Telefone">${esc(a.phone)}</td><td data-label="CPF">${esc(a.cpf)}</td></tr>`).join("")}
+      </tbody></table></div>` : `<p class="muted">Nenhum viajante cadastrado.</p>`);
+  }
+  if (detail.kind === "revenue") {
+    const paid = bookings.filter((b) => !b.cancelled && b.paymentStatus === "pago");
+    const pend = bookings.filter((b) => !b.cancelled && b.paymentStatus === "pendente");
+    const sum = (l) => l.reduce((n, b) => n + b.amountCents, 0);
+    return `<h2>Receita (teste)</h2>
+      <p>Pago: <strong>${money(sum(paid))}</strong> (${paid.length} reservas)</p>
+      <p>Pendente: <strong>${money(sum(pend))}</strong> (${pend.length} reservas)</p>
+      <p>Total: <strong>${money(sum(paid) + sum(pend))}</strong></p>
+      <p class="muted">Valores em modo de teste — nenhum valor real foi cobrado.</p>` + bookingTable(bookings.filter((b) => !b.cancelled), true);
+  }
+  if (detail.kind === "passengers") {
+    return `<div id="passengerSlot"><p class="muted">Carregando clientes da viagem...</p></div>`;
+  }
+  return "";
+}
+
+function bookingTable(list, withTrip) {
+  if (!list.length) return `<p class="muted">Nenhuma reserva.</p>`;
+  return `<div class="table-scroll"><table><thead><tr><th>Cliente</th><th>Viagem</th><th>Assento</th><th>Código</th><th>Valor</th><th>Pagamento</th></tr></thead><tbody>
+    ${list.map((b) => `<tr>
+      <td data-label="Cliente">${esc(b.traveler.name)}<br><span class="small muted">${esc(b.traveler.phone)} · ${esc(b.traveler.email)}</span></td>
+      <td data-label="Viagem">${b.trip ? esc(b.trip.destination) + " — " + fmtDate(b.trip.date) : "—"}</td>
+      <td data-label="Assento">${b.seat}</td><td data-label="Código">${esc(b.code)}</td><td data-label="Valor">${money(b.amountCents)}</td>
+      <td data-label="Pagamento"><span class="badge ${b.paymentStatus}">${b.paymentStatus === "pago" ? "Pago" : "Pendente"}</span></td>
+    </tr>`).join("")}</tbody></table></div>`;
+}
+
+async function bindPassengers(tripId) {
+  const slot = $("#passengerSlot");
+  if (!slot) return;
+  const s = getSession();
+  try {
+    const { trip, passengers } = await Api.adminTripPassengers({ token: s.adminToken, tripId });
+    slot.innerHTML = `
+      <h2>Clientes — ${esc(trip.origin)} → ${esc(trip.destination)}</h2>
+      <p class="muted">${fmtDate(trip.date)} · ${esc(trip.departTime)} · ${trip.confirmedPeople}/${trip.minPeople} confirmados · Duração ${fmtDuration(trip.durationMinutes)}</p>
+      ${trip.description ? `<p>${esc(trip.description)}</p>` : ""}
+      <div id="passMsg"></div>
+      ${passengers.length === 0 ? `<p class="muted">Nenhum cliente nesta viagem ainda.</p>` : passengers.map((b) => `
+        <article class="card">
+          <p><strong>${esc(b.traveler.name)}</strong> ${b.cancelled ? `<span class="badge cancelada">Cancelada</span>` : ""}<br>
+          <span class="small muted">${esc(b.traveler.phone)} · ${esc(b.traveler.email)}</span></p>
+          <p>Assento ${b.seat} · Código ${esc(b.code)} · ${money(b.amountCents)}</p>
+          <p><span class="badge ${b.paymentStatus}">${b.paymentStatus === "pago" ? "Pago" : "Pendente"}</span></p>
+          <div class="row-actions">
+            <button type="button" class="btn small ${b.paymentStatus === "pago" ? "secondary" : "green"}" data-pay="${b.id}" data-status="${b.paymentStatus === "pago" ? "pendente" : "pago"}">
+              Marcar como ${b.paymentStatus === "pago" ? "pendente" : "pago"}</button>
+            ${b.traveler.phone ? `<a class="btn small green" href="${waLink(b.traveler.phone)}" target="_blank" rel="noopener">Chamar no WhatsApp</a>` : ""}
+          </div>
+        </article>`).join("")}`;
+    slot.querySelectorAll("[data-pay]").forEach((btn) => btn.addEventListener("click", async () => {
+      try {
+        await Api.adminSetPaymentStatus({ token: s.adminToken, bookingId: btn.dataset.pay, paymentStatus: btn.dataset.status });
+        bindPassengers(tripId);
+      } catch (err) { const m = $("#passMsg"); if (m) m.innerHTML = alertHtml(err.message); }
+    }));
+  } catch (err) { slot.innerHTML = alertHtml(err.message); }
+}
+
+function renderAdminSetup() {
+  app.innerHTML = `
+    <h1>Administração — primeiro acesso</h1>
+    <p class="lead">Crie o e-mail e a senha do painel de administração. Guarde bem esses dados: só a dona entra no painel.</p>
+    <div id="setupMsg"></div>
+    <form id="setupForm" class="card">
+      <label for="aEmail">E-mail do painel</label>
+      <input id="aEmail" type="text" required autocomplete="username" placeholder="ex.: dono@sbturismo.com">
+      <label for="aPass">Senha do painel</label>
+      <input id="aPass" type="password" required minlength="6" autocomplete="new-password">
+      <button type="submit" class="btn">Criar acesso do painel</button>
+    </form>
+    <p><button type="button" class="btn orange" id="testLoginBtn">Entrar com login de teste (Teste / 123)</button></p>
+    <p class="small muted">O acesso da dona precisa de um e-mail válido. Para só testar, use o botão laranja acima — ele entra direto, sem digitar. O login de teste é só para testar: tire-o antes do uso real (ver README.md).</p>`;
+  $("#testLoginBtn").addEventListener("click", async () => {
+    const box = $("#setupMsg");
+    try {
+      const r = await Api.adminLogin({ email: "Teste", password: "123" });
+      adminAuthed = true; adminEmail = r.email; render();
+    } catch (err) { box.innerHTML = alertHtml(err.message); }
+  });
+  $("#setupForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const r = await Api.adminSetup({ email: $("#aEmail").value, password: $("#aPass").value });
+      adminAuthed = true; adminEmail = r.email; render();
+    } catch (err) { $("#setupMsg").innerHTML = alertHtml(err.message); }
+  });
+}
+
+function renderAdminLogin() {
+  app.innerHTML = `
+    <h1>Administração</h1>
+    <p class="lead">Entre com o e-mail e a senha do painel criados pela dona no primeiro acesso. Para testar: e-mail <strong>Teste</strong>, senha <strong>123</strong>.</p>
+    <div id="adminLoginMsg"></div>
+    <form id="adminLoginForm" class="card">
+      <label for="aEmail">E-mail do painel</label>
+      <input id="aEmail" type="text" required autocomplete="username">
+      <label for="aPass">Senha do painel</label>
+      <input id="aPass" type="password" required autocomplete="current-password">
+      <button type="submit" class="btn">Entrar no painel</button>
+    </form>
+    <p><button type="button" class="btn orange" id="adminTestLoginBtn">Entrar com login de teste (Teste / 123)</button></p>`;
+  $("#adminTestLoginBtn").addEventListener("click", async () => {
+    const box = $("#adminLoginMsg");
+    try {
+      const r = await Api.adminLogin({ email: "Teste", password: "123" });
+      adminAuthed = true; adminEmail = r.email; render();
+    } catch (err) { box.innerHTML = alertHtml(err.message); }
+  });
+  $("#adminLoginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const r = await Api.adminLogin({ email: $("#aEmail").value, password: $("#aPass").value });
+      adminAuthed = true; adminEmail = r.email; render();
+    } catch (err) { $("#adminLoginMsg").innerHTML = alertHtml(err.message); }
+  });
+}
+
+async function renderTripForm(editTripId) {
+  const s = getSession();
+  const ov = await Api.adminOverview({ token: s.adminToken });
+  const t = editTripId ? ov.trips.find((x) => x.id === editTripId) : null;
+  tripFormPhotos = t ? tripPhotos(t) : [];
+  const slot = $("#tripFormSlot");
+  if (!slot) return;
+  slot.innerHTML = `
+    <form id="tripForm" class="card">
+      <h2>${t ? "Editar viagem" : "Nova viagem única"}</h2>
+      <p class="muted">Origem fixa: <strong>Santa Cecília (SC)</strong>. A viagem só aparece para os viajantes depois de salva.</p>
+      <div id="tripFormMsg"></div>
+      <div class="form-row">
+        <div><label for="tDest">Destino</label><input id="tDest" required value="${esc(t ? t.destination : "")}" placeholder="Ex.: Beto Carrero"></div>
+        <div><label for="tDestState">Estado do destino</label><input id="tDestState" value="${esc(t ? t.destinationState : "SC")}" maxlength="2"></div>
+      </div>
+      <div class="form-row">
+        <div><label for="tDate">Data da viagem</label><input id="tDate" type="date" required value="${esc(t ? t.date : "")}"></div>
+        <div><label for="tDepart">Horário de saída</label><input id="tDepart" type="time" required value="${esc(t ? t.departTime : "")}"></div>
+      </div>
+      <div class="form-row">
+        <div><label for="tDuration">Duração (minutos)</label><input id="tDuration" type="number" min="30" max="2400" required value="${t ? t.durationMinutes : 180}"></div>
+        <div><label for="tPrice">Preço (R$)</label><input id="tPrice" type="number" min="1" step="0.01" required value="${t ? (t.priceCents / 100).toFixed(2) : "270.00"}"></div>
+      </div>
+      <div class="form-row">
+        <div><label for="tClass">Classe do ônibus</label><input id="tClass" value="${esc(t ? t.busClass : "Executivo")}" maxlength="30"></div>
+        <div><label for="tSeats">Total de assentos</label><input id="tSeats" type="number" min="10" max="60" required value="${t ? t.totalSeats : 46}"></div>
+      </div>
+      <label for="tMin">Mínimo de pessoas para a viagem acontecer</label>
+      <input id="tMin" type="number" min="1" max="60" required value="${t ? t.minPeople : 20}">
+      <label for="tAmenities">O que o ônibus oferece (uma por linha, até 8)</label>
+      <textarea id="tAmenities" rows="3" placeholder="Ar-condicionado&#10;Poltronas reclináveis&#10;Wi-Fi">${esc(t && t.amenities ? t.amenities.join("\n") : "")}</textarea>
+      <label for="tDesc">Descrição e observações da viagem — como vai ser</label>
+      <textarea id="tDesc" rows="4" maxlength="2000" placeholder="Conte como vai ser a viagem: embarque, paradas, o que está incluído...">${esc(t ? t.description || "" : "")}</textarea>
+      <label for="tPhoto">Fotos da viagem (portfólio) — adicione várias fotos (máx. 10)</label>
+      <input id="tPhoto" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+      <p class="small muted">Fotos JPG, PNG ou WebP, até 6 MB cada. A primeira foto é a capa da viagem (a que aparece no cartão). Toque em “Remover” para tirar uma foto do portfólio.</p>
+      <div id="photoList" class="photo-list"></div>
+      <label for="tPhotoUrl">Ou adicione uma foto por link (URL)</label>
+      <div style="display:flex;gap:8px"><input id="tPhotoUrl" type="url" placeholder="https://..."><button type="button" class="btn small secondary" id="addPhotoUrlBtn" style="margin:0;white-space:nowrap">Adicionar</button></div>
+      <br><button type="submit" class="btn">${t ? "Salvar alterações" : "Criar viagem"}</button>
+      <button type="button" class="btn secondary" id="cancelTripForm">Cancelar</button>
+    </form>`;
+  if (typeof slot.scrollIntoView === "function") {
+    try { slot.scrollIntoView({ behavior: "smooth", block: "start" }); } catch {}
+  }
+  $("#cancelTripForm").addEventListener("click", () => render());
+  function updatePhotoList() {
+    const list = $("#photoList");
+    if (!list) return;
+    list.innerHTML = tripFormPhotos.map((p, i) => `<div class="photo-item"><img src="${p}" alt="Foto ${i + 1} da viagem">${i === 0 ? `<span class="cover-tag">Capa</span>` : ""}<button type="button" class="btn small secondary" data-remove-photo="${i}">Remover</button></div>`).join("");
+    list.querySelectorAll("[data-remove-photo]").forEach((b) => b.addEventListener("click", () => { tripFormPhotos.splice(Number(b.dataset.removePhoto), 1); updatePhotoList(); }));
+  }
+  updatePhotoList();
+  $("#tPhoto").addEventListener("change", async (e) => {
+    const files = Array.from(e.target.files || []);
+    for (const file of files) {
+      if (tripFormPhotos.length >= 10) { $("#tripFormMsg").innerHTML = alertHtml("O portfólio tem no máximo 10 fotos por viagem."); break; }
+      try { const data = await processPhoto(file); if (data) tripFormPhotos.push(data); }
+      catch (err) { $("#tripFormMsg").innerHTML = alertHtml(err.message); }
+    }
+    e.target.value = "";
+    updatePhotoList();
+  });
+  $("#addPhotoUrlBtn").addEventListener("click", () => {
+    const url = $("#tPhotoUrl").value.trim();
+    if (!/^https?:\/\/.+/.test(url)) { $("#tripFormMsg").innerHTML = alertHtml("Informe um link de imagem válido (https://...)."); return; }
+    if (tripFormPhotos.length >= 10) { $("#tripFormMsg").innerHTML = alertHtml("O portfólio tem no máximo 10 fotos por viagem."); return; }
+    tripFormPhotos.push(url);
+    $("#tPhotoUrl").value = "";
+    updatePhotoList();
+  });
+  $("#tripForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const trip = {
+      origin: ORIGIN, originState: ORIGIN_STATE,
+      destination: $("#tDest").value, destinationState: $("#tDestState").value,
+      date: $("#tDate").value, departTime: $("#tDepart").value,
+      durationMinutes: $("#tDuration").value,
+      priceCents: Math.round(Number($("#tPrice").value) * 100),
+      busClass: $("#tClass").value, totalSeats: $("#tSeats").value, minPeople: $("#tMin").value,
+      amenities: $("#tAmenities").value.split("\n").map((x) => x.trim()).filter(Boolean),
+      description: $("#tDesc").value, photos: tripFormPhotos, imageUrl: tripFormPhotos[0] || null,
+    };
+    try {
+      if (t) await Api.adminUpdateTrip({ token: s.adminToken, tripId: t.id, trip });
+      else await Api.adminCreateTrip({ token: s.adminToken, trip });
+      adminTab = "viagens";
+      render();
+    } catch (err) { $("#tripFormMsg").innerHTML = alertHtml(err.message); }
+  });
+}
+
+/* ------------------------------ início ------------------------------ */
+document.addEventListener("DOMContentLoaded", () => {
+  render();
+});

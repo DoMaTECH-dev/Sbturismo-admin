@@ -1,0 +1,310 @@
+/* SB Turismo — visual. Mosaico de fotos de turismo cobrindo todo o fundo da
+   página, bem visível e colorido (modelo do dono); o conteúdo fica por cima
+   em painéis brancos. O azul bem clarinho #eef6fb continua como fundo caso
+   as fotos não carreguem. */
+:root {
+  --bg: #eef6fb;
+  --surface: #ffffff;
+  --surface-muted: #f4f7f8;
+  --text: #16262e;
+  --muted: #5b7280;
+  --border: #e3e9ec;
+  --accent: #0f3d4a;
+  --accent-2: #e8590c;
+  --green: #1e7d32;
+  --green-bg: #e6f4ea;
+  --amber: #8a6d00;
+  --amber-bg: #fff4cc;
+  --red: #b3261e;
+  --red-bg: #fdecea;
+  --radius: 16px;
+  --shadow: 0 2px 12px rgba(15, 61, 74, 0.08);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 16px;
+  line-height: 1.55;
+}
+a { color: var(--accent); }
+/* Mosaico de turismo ao fundo: grade densa de azulejos de fotos, FIXA,
+   cobrindo a página inteira (position: fixed, inset: 0, 100% da altura,
+   mesmo rolando a página). São 36 azulejos numa grade 6x6 esticada, então
+   não sobra faixa azul vazia embaixo. Fotos vivas, sem véu pesado: só um
+   clareamento bem leve (15%) para não apagar o mosaico. */
+.mosaic { position: fixed; inset: 0; z-index: 0; display: grid; grid-template-columns: repeat(6, 1fr); grid-template-rows: repeat(6, 1fr); gap: 0; overflow: hidden; pointer-events: none; }
+.mosaic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mosaic::after { content: ""; position: absolute; inset: 0; background: rgba(238, 246, 251, 0.15); }
+.topbar, main, .footer { position: relative; z-index: 1; }
+/* Cabeçalho sobre o mosaico: fundo branco SÓLIDO (não translúcido) para o
+   logo e os botões Entrar / Criar conta nunca ficarem invisíveis sobre as
+   fotos — contraste forte, com borda e sombra marcando a faixa. */
+.topbar { background: #ffffff; border: 1px solid #e3e9ec; border-radius: 16px; margin-top: 12px; box-shadow: 0 4px 16px rgba(15, 61, 74, 0.16); }
+/* Título da home sobre o mosaico: painel branco translúcido, fotos vivas ao redor. */
+.home-intro { background: rgba(255, 255, 255, 0.88); border-radius: 16px; padding: 18px 20px; margin: 8px 0 18px; box-shadow: 0 2px 12px rgba(15, 61, 74, 0.10); }
+.home-intro p:first-child { margin-top: 0; }
+/* Título grande da home: resto em verde-escuro, "aventura!" em laranja
+   (classe .hl = #e8590c), bem grande e legível sobre o mosaico, dentro do
+   painel branco translúcido .home-intro. */
+.home-intro h1 { font-size: 40px; line-height: 1.15; color: var(--accent); margin: 8px 0 12px; }
+.home-intro h1 .hl { color: var(--accent-2); }
+.home-intro .lead { margin-bottom: 0; }
+.section-title { display: inline-block; background: rgba(255, 255, 255, 0.92); border-radius: 999px; padding: 8px 18px; box-shadow: 0 2px 8px rgba(15, 61, 74, 0.10); }
+/* Textos legíveis em TODAS as telas sobre o mosaico (detalhe da viagem,
+   reserva, pagamento, login, criar conta, Minhas viagens, Área do viajante,
+   Administração e páginas de política): halo branco em todos os textos
+   dentro de #app, para nenhuma escrita sumir ou ficar apagada sobre as
+   fotos. Dentro dos cartões brancos o halo é invisível. */
+#app h1, #app h2, #app h3,
+#app p, #app li, #app label, #app .muted, #app .small, #app .legend,
+#app .price, #app .route, #app th, #app td, #app .lead {
+  text-shadow: 0 1px 0 #fff, 0 0 12px rgba(255, 255, 255, 0.95), 0 0 20px rgba(255, 255, 255, 0.85);
+}
+/* Frase invisível sobre o mosaico (ex.: o aviso do Resumo do painel admin):
+   o halo branco acima NÃO bastava para o cinza .muted sobre as fotos.
+   Textos soltos diretamente sobre o mosaico — filhos diretos de #app, fora
+   de cartões/painéis — ganham painel branco SÓLIDO atrás, com texto escuro.
+   Textos dentro de .card / .home-intro / .legal / formulários já têm fundo
+   branco e não são afetados (não são filhos diretos de #app). */
+#app > p:not(.price), #app > ul { background: #ffffff; color: var(--text); border-radius: 12px; padding: 12px 16px; box-shadow: 0 2px 8px rgba(15, 61, 74, 0.10); }
+#app > p.muted, #app > div > p.muted { color: var(--text); }
+#app > div > p.muted { background: #ffffff; border-radius: 12px; padding: 12px 16px; box-shadow: 0 2px 8px rgba(15, 61, 74, 0.10); }
+@media (max-width: 560px) {
+  .mosaic { grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(9, 1fr); }
+  .home-intro { padding: 14px 16px; }
+  .home-intro h1 { font-size: 30px; }
+}
+button { font: inherit; cursor: pointer; }
+input, select, textarea { font: inherit; width: 100%; padding: 11px 12px; border: 1px solid var(--border); border-radius: 10px; background: #fff; color: var(--text); }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+label { display: block; font-weight: 600; font-size: 14px; margin: 14px 0 5px; }
+img { max-width: 100%; display: block; }
+
+.container { max-width: 880px; margin: 0 auto; padding: 20px 16px 48px; }
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: nowrap; padding: 14px 20px; max-width: 920px; margin: 0 auto; }
+.logo-block { display: flex; flex-direction: column; line-height: 1.1; text-decoration: none; flex-shrink: 0; min-width: 0; }
+.logo { font-size: 28px; font-weight: 800; color: var(--text); text-decoration: none; white-space: nowrap; }
+.logo span { color: var(--accent-2); }
+.tagline { margin-top: 5px; letter-spacing: 2px; font-size: 11px; color: var(--muted); text-transform: uppercase; white-space: nowrap; }
+.topnav { margin-left: auto; display: flex; align-items: center; gap: 20px; flex-wrap: nowrap; flex-shrink: 0; }
+.nav-link { background: none; border: none; padding: 8px 2px; color: var(--text); font-weight: 600; white-space: nowrap; }
+.nav-link.active { color: var(--accent-2); }
+.nav-name { white-space: nowrap; color: var(--muted); }
+@media (max-width: 480px) {
+  .topbar { padding: 12px 14px; gap: 8px; }
+  .logo { font-size: 22px; }
+  .tagline { font-size: 9px; letter-spacing: 1px; }
+  .topnav { gap: 12px; }
+  .btn.orange.small { padding: 10px 14px; }
+}
+
+h1 { font-size: 30px; line-height: 1.2; margin: 8px 0 10px; }
+h2 { font-size: 21px; margin: 24px 0 8px; }
+h3 { font-size: 17px; margin: 18px 0 6px; }
+p { color: #33475b; }
+.lead { font-size: 17px; }
+.muted { color: var(--muted); font-size: 14px; }
+.small { font-size: 13px; }
+
+/* Botões: texto branco SÓLIDO, sem brilho/halo — o halo branco dos textos
+   sobre o mosaico não pode vazar para dentro dos botões (o text-shadow é
+   herdado). Vale para todos os botões do site, cliente e admin. */
+#app button, button.btn, button.tab, button.seat, button.stat,
+.nav-link, .linklike, .gallery-thumb, .photo-item button {
+  text-shadow: none !important;
+}
+.btn { display: inline-block; background: #0a2e37; color: #fff; border: none; border-radius: 999px; padding: 12px 20px; font-weight: 800; text-decoration: none; margin: 8px 8px 0 0; text-shadow: none; box-shadow: 0 2px 6px rgba(10, 46, 55, 0.25); transition: transform .15s ease, box-shadow .15s ease, opacity .15s ease; }
+.btn:hover { opacity: 0.94; transform: translateY(-1px); box-shadow: 0 3px 8px rgba(15, 61, 74, 0.22); }
+.btn:active { transform: translateY(0); }
+.btn:focus-visible, .tab:focus-visible, .linklike:focus-visible, .stat:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+/* Botões secundários: NADA de botão branco/clarinho — laranja forte com
+   texto branco em negrito, igual aos demais botões do site. */
+.btn.secondary { background: var(--accent-2); color: #fff; border: 1.5px solid #c94a08; font-weight: 800; text-shadow: none; }
+.btn.danger { background: #9c1f18; font-weight: 800; text-shadow: none; }
+.btn.green { background: #14632a; font-weight: 800; text-shadow: none; }
+.btn.orange { background: var(--accent-2); text-shadow: none; box-shadow: 0 2px 6px rgba(232, 89, 12, 0.25); }
+.btn.small { padding: 8px 14px; margin: 0; font-size: 14px; }
+.btn.orange:hover { box-shadow: 0 3px 8px rgba(232, 89, 12, 0.30); }
+/* Botão "Voltar": também forte — verde-escuro sólido com texto branco,
+   nada de pílula branca apagada sobre o mosaico. */
+.btn.back { display: inline-flex; align-items: center; gap: 8px; background: #0a2e37; color: #fff; border: 1.5px solid #0a2e37; text-shadow: none; box-shadow: 0 2px 6px rgba(10, 46, 55, 0.25); padding: 10px 18px; margin: 0 0 14px; font-size: 15px; font-weight: 800; }
+.btn.back:hover { background: var(--accent); border-color: var(--accent); box-shadow: 0 3px 8px rgba(15, 61, 74, 0.25); }
+.btn.back .back-arrow { font-size: 16px; line-height: 1; }
+.btn.back.small { padding: 9px 16px; font-size: 14px; margin: 0; }
+.hl { color: var(--accent-2); }
+.seal { display: inline-block; padding: 5px 14px; border-radius: 999px; border: 1.5px solid var(--accent-2); color: var(--accent-2); font-size: 13px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; background: #fff7f1; }
+.card.trip { box-shadow: 0 6px 24px rgba(15, 61, 74, 0.12); transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
+.card.trip:hover { transform: translateY(-2px); box-shadow: 0 12px 28px rgba(15, 61, 74, 0.16); }
+.trip-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.trip-actions .btn { margin: 4px 0 0; }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.linklike { background: none; border: none; color: var(--accent); text-decoration: underline; padding: 0; font-size: inherit; }
+
+.card { border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; margin: 16px 0; background: var(--surface); box-shadow: var(--shadow); }
+.card.clickable { cursor: pointer; }
+.card.clickable:hover { border-color: var(--accent); }
+.card h2, .card h3 { margin-top: 0; }
+.grid { display: flex; flex-direction: column; gap: 20px; }
+/* Lista de viagens: sempre uma coluna — no computador e no celular — um
+   cartão retangular embaixo do outro, com a imagem bem grande. */
+.trip-list { display: flex; flex-direction: column; gap: 22px; }
+.stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+.stat { border: 1px solid var(--border); border-radius: var(--radius); padding: 26px 22px; background: var(--surface); box-shadow: var(--shadow); cursor: pointer; text-align: left; }
+.stat:hover { border-color: var(--accent); }
+.stat .num { font-size: 44px; font-weight: 800; color: var(--accent); line-height: 1.1; }
+.stat .lbl { color: var(--muted); font-size: 16px; font-weight: 600; }
+/* Receita: retângulo largo, embaixo de todos os cartões do Resumo, valor bem grande. */
+.stat.revenue-stat { display: block; width: 100%; margin: 16px 0 0; padding: 28px 26px; }
+.stat.revenue-stat .lbl { display: block; margin-bottom: 6px; }
+.stat.revenue-stat .num { display: block; font-size: 48px; color: var(--accent-2); }
+/* Saída do painel: "Voltar ao site" e "Sair do painel" juntos, lá embaixo,
+   lado a lado (empilham no celular estreito) e menores que os botões
+   principais — nada de botão em largura total. */
+.admin-exit { display: flex; gap: 10px; flex-wrap: wrap; margin: 28px 0 8px; }
+.admin-exit .btn { flex: 1 1 auto; margin: 0; }
+@media (max-width: 480px) {
+  .stat { padding: 20px 16px; }
+  .stat .num { font-size: 34px; }
+  .stat.revenue-stat { padding: 22px 18px; }
+  .stat.revenue-stat .num { font-size: 38px; }
+}
+
+.trip-photo { width: 100%; height: 300px; object-fit: cover; border-radius: 12px; background: var(--surface-muted); }
+.trip-photo.large { height: 340px; }
+/* Banner do cartão quando a viagem não tem foto: gradiente com o destino. */
+.trip-banner { width: 100%; height: 300px; border-radius: 12px; display: flex; align-items: flex-end; padding: 20px; background: linear-gradient(135deg, #0f3d4a 0%, #17617a 55%, #e8590c 130%); color: #fff; }
+.trip-banner.large { height: 340px; }
+.trip-banner span { font-size: 26px; font-weight: 800; line-height: 1.15; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
+.trip-date { margin: 14px 0 2px; }
+.trip-date-day { display: block; color: var(--accent-2); font-size: 14px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; }
+.trip-date-time { display: block; font-size: 26px; font-weight: 800; color: var(--text); line-height: 1.2; }
+.badge.unique { background: #eef4f6; color: var(--accent); }
+.route { font-size: 19px; font-weight: 800; margin: 10px 0 4px; }
+.price { font-size: 20px; font-weight: 800; color: var(--accent); display: inline-block; background: rgba(255, 255, 255, 0.93); border-radius: 999px; padding: 6px 16px; box-shadow: 0 2px 8px rgba(15, 61, 74, 0.10); }
+.progress { height: 10px; background: var(--surface-muted); border-radius: 999px; overflow: hidden; margin: 8px 0; }
+.progress > div { height: 100%; background: var(--accent-2); }
+.badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; }
+.badge.formando { background: var(--amber-bg); color: var(--amber); }
+.badge.confirmada { background: var(--green-bg); color: var(--green); }
+.badge.pago { background: var(--green-bg); color: var(--green); }
+.badge.pendente { background: var(--amber-bg); color: var(--amber); }
+.badge.cancelada { background: var(--red-bg); color: var(--red); }
+
+.tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0; }
+/* Abas do painel (Resumo / Viagens / Viajantes): fortes também — aba
+   inativa em verde-escuro sólido com texto branco, aba ativa em laranja. */
+.tab { border: 1.5px solid #0f3d4a; background: #0f3d4a; border-radius: 999px; padding: 9px 16px; font-weight: 800; color: #fff; text-shadow: none; transition: background .15s ease, color .15s ease, border-color .15s ease, transform .15s ease; }
+.tab:hover { background: var(--accent); transform: translateY(-1px); }
+.tab.active { background: var(--accent-2); color: #fff; border-color: #c94a08; }
+
+.alert { border-radius: 12px; padding: 12px 14px; margin: 14px 0; font-size: 15px; }
+.alert.error { background: var(--red-bg); color: var(--red); }
+.alert.ok { background: var(--green-bg); color: var(--green); }
+.alert.info { background: var(--surface-muted); color: var(--text); }
+.test-mode { background: var(--amber-bg); color: var(--amber); border-radius: 12px; padding: 12px 14px; margin: 14px 0; font-weight: 700; }
+
+.seatmap { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; max-width: 340px; margin: 12px 0; }
+/* Assentos: livres em verde-escuro sólido com número branco em negrito;
+   selecionado em laranja forte; ocupado em cinza riscado. Nada de assento
+   branco apagado. */
+.seat { border: 1.5px solid #0a2e37; background: #0f3d4a; color: #fff; border-radius: 10px; padding: 10px 0; text-align: center; font-weight: 800; text-shadow: none; }
+.seat.aisle { border: none; background: transparent; cursor: default; }
+.seat.taken { background: #cfd8dc; color: var(--muted); border-color: #b0bec5; text-decoration: line-through; cursor: not-allowed; }
+.seat.selected { background: var(--accent-2); color: #fff; border-color: #c94a08; }
+.legend { font-size: 13px; color: var(--muted); }
+
+/* Tabelas do painel (Viajantes, reservas, clientes): fundo branco sobre o
+   mosaico, para nomes, e-mails, telefones e CPFs ficarem legíveis. */
+table { width: 100%; border-collapse: collapse; font-size: 15px; background: #fff; border-radius: 12px; box-shadow: 0 2px 12px rgba(15, 61, 74, 0.10); }
+th, td { text-align: left; padding: 9px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: 0.4px; }
+.row-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+
+.footer { text-align: center; padding: 28px 16px 40px; color: var(--muted); border-top: 1px solid #eef1f3; font-size: 14px; background: #fff; }
+.footer p { margin: 8px 0; }
+.footer-links { margin: 10px 0; }
+.footer .linklike { font-size: 14px; }
+/* Rodapé completo: políticas, redes sociais e direitos autorais. */
+.footer-legal { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 12px; margin: 14px 0; }
+.footer-legal .linklike { color: var(--accent); }
+.footer-social { display: flex; justify-content: center; align-items: center; gap: 12px; margin: 14px 0; color: var(--text); font-weight: 600; }
+.footer-social a { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 50%; background: var(--surface-muted); color: var(--accent); text-decoration: none; transition: background .15s ease, color .15s ease, transform .15s ease; }
+.footer-social a:hover { background: var(--accent-2); color: #fff; transform: translateY(-1px); }
+.footer-copy { color: var(--muted); }
+.footer-copy strong { color: var(--accent); }
+@media (max-width: 480px) {
+  .footer-legal { gap: 6px 10px; }
+  .footer-social { gap: 10px; }
+}
+/* Páginas de políticas / LGPD abertas pelo rodapé: painel branco sobre o
+   mosaico, para o texto longo ficar totalmente legível. */
+.legal { background: rgba(255, 255, 255, 0.93); border-radius: 16px; padding: 20px 22px; margin: 8px 0 16px; box-shadow: 0 2px 12px rgba(15, 61, 74, 0.10); }
+.legal h2 { margin-top: 22px; }
+.legal ul { padding-left: 20px; }
+.legal li { margin: 6px 0; color: #33475b; }
+
+.photo-preview { max-width: 100%; border-radius: 12px; margin-top: 8px; }
+/* Portfólio de fotos da viagem (tela da viagem): foto grande + miniaturas. */
+.gallery { margin: 8px 0 4px; }
+.gallery-main { width: 100%; height: 340px; object-fit: cover; border-radius: 12px; background: var(--surface-muted); }
+.gallery-thumbs { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.gallery-thumb { border: 2px solid transparent; border-radius: 10px; padding: 0; background: none; overflow: hidden; width: 96px; height: 68px; }
+.gallery-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gallery-thumb.active { border-color: var(--accent-2); }
+/* Lista de fotos no formulário do painel (adicionar/remover do portfólio). */
+.photo-list { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.photo-item { position: relative; width: 120px; }
+.photo-item img { width: 120px; height: 84px; object-fit: cover; border-radius: 10px; display: block; }
+.photo-item .cover-tag { position: absolute; left: 6px; top: 6px; background: var(--accent-2); color: #fff; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; }
+.photo-item button { margin-top: 6px; width: 100%; }
+@media (max-width: 560px) {
+  .trip-photo, .trip-banner { height: 220px; }
+  .trip-photo.large, .trip-banner.large, .gallery-main { height: 260px; }
+  .gallery-thumb { width: 76px; height: 56px; }
+}
+/* Formulário de reserva (tela de reserva/pagamento): painel branco sobre o
+   mosaico, para rótulos, legendas e preço ficarem legíveis. */
+#bookForm { background: rgba(255, 255, 255, 0.93); border-radius: 16px; padding: 20px 22px; margin: 14px 0; box-shadow: 0 2px 12px rgba(15, 61, 74, 0.10); }
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+@media (max-width: 560px) { .form-row { grid-template-columns: 1fr; } h1 { font-size: 25px; } }
+
+/* ------------------------- celular: resolução e leitura -------------------------
+   No celular (print do Doni) a tabela de viajantes estourava a tela — CPF e
+   telefone cortados —, o título "Painel de administração" ficava direto
+   sobre o mosaico e o rodapé cortava no fim. Correções abaixo. */
+/* Tabelas com rolagem horizontal segura em telas médias. */
+.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table-scroll table { min-width: 560px; }
+p, li, td, th, .route, .card p { overflow-wrap: break-word; }
+td, th { overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  /* Títulos de todas as telas sobre o mosaico: painel branco sólido atrás,
+     nada de texto solto com halo sobre as fotos. */
+  #app h1 { background: #ffffff; color: var(--accent); border-radius: 12px; padding: 12px 16px; box-shadow: 0 2px 8px rgba(15, 61, 74, 0.10); }
+  #app h1 .hl { color: var(--accent-2); }
+  #app h2 { overflow-wrap: break-word; }
+  .trip-date-time { font-size: 22px; }
+  .route { font-size: 17px; }
+  /* Tabelas viram cartões empilhados: cada linha é um cartão branco, cada
+     célula uma linha com rótulo (Nome, E-mail, Telefone, CPF...) — nada
+     cortado, nada de rolagem lateral no celular. */
+  .table-scroll { overflow-x: visible; }
+  .table-scroll table { display: block; min-width: 0; background: transparent; box-shadow: none; border-radius: 0; }
+  .table-scroll thead { display: none; }
+  .table-scroll tbody, .table-scroll tr { display: block; }
+  .table-scroll tr { background: #ffffff; border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; margin: 0 0 12px; box-shadow: 0 2px 8px rgba(15, 61, 74, 0.10); }
+  .table-scroll td { display: block; border-bottom: none; padding: 4px 0; font-size: 15px; }
+  .table-scroll td::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; color: var(--muted); }
+  .table-scroll td .badge { margin-top: 2px; }
+  /* Cabeçalho pode quebrar em duas linhas no celular estreito, sem cortar. */
+  .topbar { flex-wrap: wrap; }
+  .topnav { flex-wrap: wrap; }
+  /* Rodapé: nada cortado embaixo — respiro extra e texto inteiro visível. */
+  .footer { padding: 24px 16px 64px; }
+  .footer p { overflow-wrap: break-word; }
+  /* Cartões do Resumo: 1 coluna no celular estreito, números cabem. */
+  .stat-grid { grid-template-columns: 1fr 1fr; }
+}
