@@ -709,12 +709,10 @@ async function renderAdmin() {
         <button type="button" class="stat" data-detail="people"><span class="num">${stats.confirmedPeople}</span><br><span class="lbl">Pessoas confirmadas</span></button>
         <button type="button" class="stat" data-detail="travelers"><span class="num">${stats.travelers}</span><br><span class="lbl">Viajantes cadastrados</span></button>
       </div>
-      <button type="button" class="stat revenue-stat" data-detail="revenue"><span class="lbl">Receita (teste)</span><span class="num">${money(stats.revenueCents)}</span></button>
-      <p class="muted">Cada viagem só acontece quando o grupo fecha o mínimo de pessoas. Acompanhe o andamento de cada grupo na aba Viagens. Toque num cartão para abrir as informações.</p>`;
+      <button type="button" class="stat revenue-stat" data-detail="revenue"><span class="lbl">Receita (teste)</span><span class="num">${money(stats.revenueCents)}</span></button>`;
   } else if (adminTab === "viagens") {
     body = `
       <button type="button" class="btn" id="newTripBtn">+ Nova viagem única</button>
-      <button type="button" class="btn secondary" id="exampleTripBtn">Criar viagem de exemplo</button>
       <div id="tripFormSlot"></div>
       <div id="adminMsg"></div>
       ${trips.length === 0 ? `<div class="card"><p>Nenhuma viagem cadastrada. Crie a primeira viagem única — ela aparece no site do cliente para os viajantes.</p></div>` : trips.map((t) => `
@@ -770,15 +768,6 @@ async function renderAdmin() {
       if (m) m.innerHTML = alertHtml(err.message);
     });
     $("#newTripBtn").addEventListener("click", () => openTripForm(null));
-    $("#exampleTripBtn").addEventListener("click", async () => {
-      try {
-        await Api.adminCreateTrip({
-          token: s.adminToken,
-          trip: { origin: ORIGIN, originState: ORIGIN_STATE, destination: "Rio de Janeiro", destinationState: "RJ", date: "2026-12-18", departTime: "00:58", durationMinutes: 180, priceCents: 27000, busClass: "Executivo", totalSeats: 46, minPeople: 20, description: "Saída de Santa Cecília (SC) com destino ao Rio de Janeiro. Viagem de ônibus executivo, com paradas programadas. O embarque é no ponto combinado e o grupo só viaja quando fecha o número mínimo de pessoas.", amenities: ["Ar-condicionado", "Poltronas reclináveis", "Wi-Fi", "Banheiro a bordo"], photos: ["images/rio-de-janeiro.jpg"], imageUrl: "images/rio-de-janeiro.jpg" },
-        });
-        render();
-      } catch (err) { $("#adminMsg").innerHTML = alertHtml(err.message); }
-    });
     app.querySelectorAll("[data-passengers]").forEach((b) => b.addEventListener("click", () => { adminDetail = { kind: "passengers", tripId: b.dataset.passengers }; render(); }));
     app.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => openTripForm(b.dataset.edit)));
     app.querySelectorAll("[data-delete]").forEach((b) => b.addEventListener("click", async () => {
