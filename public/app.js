@@ -691,6 +691,8 @@ async function render() {
 }
 
 async function renderAdmin() {
+  app.classList.remove("login-screen");
+  document.body.classList.remove("login-page");
   const s = getSession();
   const ov = await Api.adminOverview({ token: s.adminToken });
   const stats = ov.stats;
@@ -925,18 +927,23 @@ function renderAdminSetup() {
 }
 
 function renderAdminLogin() {
+  app.classList.add("login-screen");
+  document.body.classList.add("login-page");
   // No modo Firebase o login é a conta da dona no Firebase Auth — não há
   // login de teste nem criação de acesso nesta tela.
   const testBtn = FB ? "" : `
     <p><button type="button" class="btn orange" id="adminTestLoginBtn">Entrar com login de teste (Teste / 123)</button></p>`;
   app.innerHTML = `
     <div id="adminLoginMsg"></div>
-    <form id="adminLoginForm" class="card">
+    <form id="adminLoginForm" class="card login-anim">
+      <span class="login-bus" aria-hidden="true">🚌</span>
+      <div class="login-brand"><span class="logo">SB <span>Turismo</span></span><span class="tagline">Painel de administração</span></div>
       <label for="aEmail">E-mail do painel</label>
       <input id="aEmail" type="text" required autocomplete="username">
       <label for="aPass">Senha do painel</label>
       <input id="aPass" type="password" required autocomplete="current-password">
       <button type="submit" class="btn">Entrar no painel</button>
+      <p class="login-foot">SB Turismo — painel administrativo<br>Copyright 2026 Todos os direitos reservados<br><strong>Desenvolvido por DoMa TECH</strong></p>
     </form>
     ${testBtn}`;
   const testBtnEl = $("#adminTestLoginBtn");
