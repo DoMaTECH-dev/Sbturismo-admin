@@ -335,16 +335,20 @@ body { min-height: 100dvh; display: flex; flex-direction: column; }
 .login-bus { position: absolute; top: 6px; left: -10%; font-size: 22px; color: #e8590c; animation: busDrive 1.2s ease-out .1s both; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .login-anim, .login-bus { animation: none; } }
 
-/* Login em UM quadrado só — SÓ no computador (min-width: 601px): o
-   cabeçalho e o rodapé separados somem na tela de login e tudo vai para
-   dentro do cartão — logo, título, formulário e rodapé — centralizado no
-   meio da página. No celular continua como está (cabeçalho, login e
-   rodapé separados). */
+/* Login em UM quadrado só: o cabeçalho e o rodapé separados somem na tela
+   de login e tudo vai para dentro do cartão — logo, título e formulário —
+   centralizado no meio da página, no celular e no computador. O rodapé
+   ("Desenvolvido por DoMa TECH") só aparece dentro do cartão no
+   computador; no celular ele é retirado da tela de login. */
 .login-brand, .login-foot { display: none; }
+body.login-page .topbar, body.login-page .footer { display: none; }
+#app.login-screen { align-items: center; }
+#adminLoginForm { max-width: 460px; width: 100%; margin-left: auto; margin-right: auto; padding: 28px 30px; }
+.login-brand { display: flex; flex-direction: column; align-items: center; text-align: center; margin-bottom: 10px; }
 @media (min-width: 601px) {
-  body.login-page .topbar, body.login-page .footer { display: none; }
-  #app.login-screen { align-items: center; }
-  #adminLoginForm { max-width: 460px; width: 100%; margin-left: auto; margin-right: auto; padding: 28px 30px; }
-  .login-brand { display: flex; flex-direction: column; align-items: center; text-align: center; margin-bottom: 10px; }
   .login-foot { display: block; text-align: center; font-size: 13px; margin: 22px 0 0; }
 }
+
+/* Botões do login lado a lado: "Entrar no painel" e "Voltar ao site". */
+.login-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+.login-actions .btn { margin: 0; }

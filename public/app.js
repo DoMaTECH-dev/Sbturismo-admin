@@ -942,7 +942,10 @@ function renderAdminLogin() {
       <input id="aEmail" type="text" required autocomplete="username">
       <label for="aPass">Senha do painel</label>
       <input id="aPass" type="password" required autocomplete="current-password">
-      <button type="submit" class="btn">Entrar no painel</button>
+      <div class="login-actions">
+        <button type="submit" class="btn">Entrar no painel</button>
+        <a class="btn secondary" href="${CLIENT_SITE_URL}">Voltar ao site</a>
+      </div>
       <p class="login-foot">SB Turismo — painel administrativo<br>Copyright 2026 Todos os direitos reservados<br><strong>Desenvolvido por DoMa TECH</strong></p>
     </form>
     ${testBtn}`;
