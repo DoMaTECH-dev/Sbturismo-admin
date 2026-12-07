@@ -663,16 +663,12 @@ function alertHtml(msg, kind) {
   return msg ? `<div class="alert ${kind || "error"}" role="alert">${esc(msg)}</div>` : "";
 }
 function renderNav() {
+  // Logada, o cabeçalho mostra só o título "Painel de administração",
+  // centralizado — sem o e-mail e sem o botão Sair aqui em cima.
+  // Sair do painel continua lá embaixo, junto com "Ver site do cliente".
   nav.innerHTML = adminAuthed
-    ? `<span class="nav-name">${esc(adminEmail || "")}</span><button type="button" class="btn orange small" id="navLogoutBtn">Sair</button>`
+    ? `<span class="nav-name">Painel de administração</span>`
     : `<span class="nav-name">Área administrativa</span>`;
-  const out = $("#navLogoutBtn");
-  if (out) out.addEventListener("click", async () => {
-    const s = getSession();
-    await Api.logout({ token: s.adminToken }).catch(() => {});
-    adminAuthed = false; adminEmail = null; adminTab = "resumo"; adminDetail = null;
-    render();
-  });
 }
 
 async function render() {
@@ -741,7 +737,6 @@ async function renderAdmin() {
   }
 
   app.innerHTML = `
-    <h1>Painel de administração</h1>
     ${adminDetail ? `<button type="button" class="btn back small" id="backAdminBtn"><span class="back-arrow" aria-hidden="true">←</span> Voltar</button>` : ""}
     <div class="tabs">
       <button type="button" class="tab ${adminTab === "resumo" && !adminDetail ? "active" : ""}" data-tab="resumo">Resumo</button>

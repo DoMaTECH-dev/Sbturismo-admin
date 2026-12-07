@@ -89,7 +89,9 @@ img { max-width: 100%; display: block; }
 .logo { font-size: 28px; font-weight: 800; color: var(--text); text-decoration: none; white-space: nowrap; }
 .logo span { color: var(--accent-2); }
 .tagline { margin-top: 5px; letter-spacing: 2px; font-size: 11px; color: var(--muted); text-transform: uppercase; white-space: nowrap; }
-.topnav { margin-left: auto; display: flex; align-items: center; gap: 20px; flex-wrap: nowrap; flex-shrink: 0; }
+.topnav { margin-left: auto; display: flex; align-items: center; gap: 20px; flex-wrap: nowrap; flex: 1; justify-content: center; }
+/* Título "Painel de administração" no cabeçalho: escuro, forte e centralizado. */
+.topnav .nav-name { color: var(--text); font-weight: 800; font-size: 17px; text-align: center; }
 .nav-link { background: none; border: none; padding: 8px 2px; color: var(--text); font-weight: 600; white-space: nowrap; }
 .nav-link.active { color: var(--accent-2); }
 .nav-name { white-space: nowrap; color: var(--muted); }
