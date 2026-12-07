@@ -24,9 +24,9 @@
    teste semeadas aqui: se "trips" estiver vazia o painel mostra
    "nenhuma viagem" — é o site do cliente que semeia as 3 viagens de
    teste quando a coleção está vazia.
-   Login de teste (só no modo local, nunca no Firebase): e-mail "Teste",
-   senha "123" — senha fraca, só para testar. Crie o acesso próprio da
-   dona e remova o login de teste antes do uso real (ver README.md).
+   Não há login de teste: o login de teste foi removido do código.
+   No modo local, crie o acesso da dona no primeiro acesso; no modo
+   Firebase o acesso é a conta da dona no Authentication.
    ============================================================================ */
 "use strict";
 
@@ -131,15 +131,6 @@ function seedTestTrips(db) {
   });
   db.seededTestTrips = true;
 }
-const TEST_TRAVELER = {
-  name: "Teste", email: "teste@sbviagens.com",
-  passHash: "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3",
-  cpf: "123.456.789-09", phone: "(49) 99999-9999", birthDate: "1990-01-01",
-};
-function seedTestTraveler(db) {
-  if (db.accounts.some((a) => a.email === TEST_TRAVELER.email)) return;
-  db.accounts.push({ id: "test_traveler", ...TEST_TRAVELER, createdAt: new Date().toISOString() });
-}
 function needsSeed(db) {
   if (db.trips.length) return false;
   if (!db.seededTestTrips) return true;
@@ -151,7 +142,6 @@ function loadDb() {
     if (!raw) {
       const db = emptyDb();
       seedTestTrips(db);
-      seedTestTraveler(db);
       saveDb(db);
       return db;
     }
@@ -159,13 +149,11 @@ function loadDb() {
     const out = { trips: db.trips || [], accounts: db.accounts || [], bookings: db.bookings || [], admin: db.admin || null, seededTestTrips: !!db.seededTestTrips };
     if (out.trips.length && !out.seededTestTrips) out.seededTestTrips = true;
     if (needsSeed(out)) seedTestTrips(out);
-    seedTestTraveler(out);
     saveDb(out);
     return out;
   } catch {
     const db = emptyDb();
     seedTestTrips(db);
-    seedTestTraveler(db);
     try { saveDb(db); } catch {}
     return db;
   }
@@ -332,12 +320,12 @@ async function fbAdminLogin({ email, password }) {
     await fbAuth.signOut();
     throw new Error("Este e-mail não tem acesso ao painel de administração.");
   }
-  const s = getSession(); s.adminToken = "firebase"; delete s.adminTest; setSession(s);
+  const s = getSession(); s.adminToken = "firebase"; setSession(s);
   return { ok: true, token: "firebase", email: cred.user.email };
 }
 async function fbLogout() {
   if (fbAuth) await fbAuth.signOut().catch(() => {});
-  const s = getSession(); delete s.adminToken; delete s.adminTest; setSession(s);
+  const s = getSession(); delete s.adminToken; setSession(s);
   return { ok: true };
 }
 async function fbAdminOverview() {
@@ -447,7 +435,7 @@ const Api = {
     if (FB) return fbAdminStatus();
     const db = loadDb();
     const s = getSession();
-    const email = db.admin ? db.admin.email : (s.adminTest ? "teste@sbviagens.com" : null);
+    const email = db.admin ? db.admin.email : null;
     return { ok: true, configured: !!db.admin, email, isAdmin: !!(tok && s.adminToken === tok) };
   },
   async adminSetup({ email, password }) {
@@ -460,32 +448,23 @@ const Api = {
     db.admin = { email, passHash: await sha256(password) };
     saveDb(db);
     const tok = token();
-    const s = getSession(); s.adminToken = tok; delete s.adminTest; setSession(s);
+    const s = getSession(); s.adminToken = tok; setSession(s);
     return { ok: true, token: tok, email };
   },
   async adminLogin({ email, password }) {
     if (FB) return fbAdminLogin({ email, password });
     email = String(email || "").trim().toLowerCase();
-    // Login de teste (só no modo local, nunca no Firebase): e-mail "Teste"
-    // (ou "teste@sbviagens.com") e senha "123". Senha fraca, só para testar
-    // — a dona deve criar o acesso próprio e tirar o teste antes do uso real.
-    if ((email === "teste" || email === "teste@sbviagens.com") && String(password || "") === "123") {
-      const tok = token();
-      const s = getSession(); s.adminToken = tok; s.adminTest = true; setSession(s);
-      return { ok: true, token: tok, email: "teste@sbviagens.com", testLogin: true };
-    }
-    if (email === "teste" || email === "teste@sbviagens.com") throw new Error("E-mail ou senha do painel incorretos.");
     const db = loadDb();
     if (!db.admin) throw new Error("O acesso do painel ainda não foi criado. Crie-o no primeiro acesso.");
     if (db.admin.email !== email || db.admin.passHash !== (await sha256(password || ""))) throw new Error("E-mail ou senha do painel incorretos.");
     const tok = token();
-    const s = getSession(); s.adminToken = tok; delete s.adminTest; setSession(s);
+    const s = getSession(); s.adminToken = tok; setSession(s);
     return { ok: true, token: tok, email };
   },
   async logout({ token: tok }) {
     if (FB) return fbLogout();
     const s = getSession();
-    if (s.adminToken === tok) { delete s.adminToken; delete s.adminTest; }
+    if (s.adminToken === tok) { delete s.adminToken; }
     setSession(s);
     return { ok: true };
   },
@@ -655,7 +634,6 @@ let adminAuthed = false;
 let adminEmail = null;
 let adminTab = "resumo";
 let adminDetail = null; // {kind:'trips'|'bookings'|'people'|'revenue'|'passengers', tripId?}
-let adminShowTestLogin = false;
 let pendingPhotoWarnings = []; // avisos de foto do Storage (modo Firebase) para mostrar após salvar a viagem
 let tripFormPhotos = []; // portfólio de fotos do formulário (a 1ª é a capa)
 
@@ -683,8 +661,7 @@ async function render() {
       if (st.isAdmin) { adminAuthed = true; adminEmail = st.email; return renderAdmin(); }
       return renderAdminLogin();
     }
-    if (st.configured) adminShowTestLogin = false;
-    if (!st.configured && !adminShowTestLogin) return renderAdminSetup();
+    if (!st.configured) return renderAdminSetup();
     return renderAdminLogin();
   }
   return renderAdmin();
@@ -897,15 +874,7 @@ function renderAdminSetup() {
       <input id="aPass" type="password" required minlength="6" autocomplete="new-password">
       <button type="submit" class="btn">Criar acesso do painel</button>
     </form>
-    <p><button type="button" class="btn orange" id="testLoginBtn">Entrar com login de teste (Teste / 123)</button></p>
-    <p class="small muted">O acesso da dona precisa de um e-mail válido. Para só testar, use o botão laranja acima — ele entra direto, sem digitar. O login de teste é só para testar: tire-o antes do uso real (ver README.md).</p>`;
-  $("#testLoginBtn").addEventListener("click", async () => {
-    const box = $("#setupMsg");
-    try {
-      const r = await Api.adminLogin({ email: "Teste", password: "123" });
-      adminAuthed = true; adminEmail = r.email; render();
-    } catch (err) { box.innerHTML = alertHtml(err.message); }
-  });
+    <p class="small muted">O acesso da dona precisa de um e-mail válido. Guarde bem a senha: só a dona entra no painel.</p>`;
   $("#setupForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
@@ -930,10 +899,8 @@ function busDepart(next) {
 function renderAdminLogin() {
   app.classList.add("login-screen");
   document.body.classList.add("login-page");
-  // No modo Firebase o login é a conta da dona no Firebase Auth — não há
-  // login de teste nem criação de acesso nesta tela.
-  const testBtn = FB ? "" : `
-    <p><button type="button" class="btn orange" id="adminTestLoginBtn">Entrar com login de teste (Teste / 123)</button></p>`;
+  // O login é a conta da dona — no modo Firebase, a conta do Firebase Auth;
+  // no modo local, o acesso criado no primeiro acesso. Não há login de teste.
   app.innerHTML = `
     <div id="adminLoginMsg"></div>
     <div class="cartoon-bus" aria-hidden="true">
@@ -998,16 +965,7 @@ function renderAdminLogin() {
         <a class="btn secondary" href="${CLIENT_SITE_URL}">Voltar ao site</a>
       </div>
       <p class="login-foot">SB Turismo — painel administrativo<br>Copyright 2026 Todos os direitos reservados<br><strong>Desenvolvido por <a class="wa-link" href="https://wa.me/5549991001798" target="_blank" rel="noopener">DoMa TECH</a></strong></p>
-    </form>
-    ${testBtn}`;
-  const testBtnEl = $("#adminTestLoginBtn");
-  if (testBtnEl) testBtnEl.addEventListener("click", async () => {
-    const box = $("#adminLoginMsg");
-    try {
-      const r = await Api.adminLogin({ email: "Teste", password: "123" });
-      adminAuthed = true; adminEmail = r.email; busDepart(render);
-    } catch (err) { box.innerHTML = alertHtml(err.message); }
-  });
+    </form>`;
   $("#adminLoginForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
