@@ -228,8 +228,8 @@ th, td { text-align: left; padding: 9px 6px; border-bottom: 1px solid var(--bord
 th { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: 0.4px; }
 .row-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 
-.footer { text-align: center; padding: 28px 16px 40px; color: var(--muted); border-top: 1px solid #eef1f3; font-size: 14px; background: #fff; }
-.footer p { margin: 8px 0; }
+.footer { text-align: center; padding: 14px 16px 18px; color: var(--muted); border-top: 1px solid #eef1f3; font-size: 13px; background: #fff; }
+.footer p { margin: 4px 0; }
 .footer-links { margin: 10px 0; }
 .footer .linklike { font-size: 14px; }
 /* Rodapé completo: políticas, redes sociais e direitos autorais. */
