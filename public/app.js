@@ -629,6 +629,285 @@ function processPhoto(file) {
   });
 }
 
+/* ------------------------------ rastreio ao vivo do ônibus ------------------------------
+   "Ônibus ao vivo": a dona abre a tela de clientes da viagem neste painel,
+   toca em "Iniciar rastreio" e o celular dela envia a posição do ônibus
+   para o Firestore (trips/{tripId}/tracking/live) a cada ~15 segundos
+   (ou quando o ônibus anda 50 m). Os viajantes com reserva nessa viagem
+   veem o ônibus se movendo no mapa do site do cliente. A localização
+   NUNCA aparece para quem não tem reserva (ver firestore.rules).
+   Mapa: Leaflet + OpenStreetMap (CDN, sem chave de API). A rota desenhada
+   é a linha reta de Santa Cecília (SC) até o destino — não é a rota
+   rodoviária. O envio continua mesmo trocando de aba no painel; só para
+   com "Parar rastreio", ao sair do painel ou ao fechar a página. */
+const ORIGIN_COORDS = [-26.9576, -50.4267]; // Santa Cecília, SC
+const DEST_COORDS = {
+  "sao-francisco-do-sul": [-26.2433, -48.6378],
+  "penha": [-26.7744, -48.6475],
+  "pomerode": [-26.7411, -49.1758],
+  "passeio-de-trem-serra-do-mar": [-25.4742, -48.8347], // Morretes (Serra do Mar)
+  "ametista-do-sul": [-27.3578, -53.1836],
+  "beto-carrero": [-26.8014, -48.6139],
+  "piratuba": [-27.4222, -51.7739],
+  "aparecida": [-22.8464, -45.2328],
+  "rio-de-janeiro": [-22.9068, -43.1729],
+  "foz-do-iguacu": [-25.5469, -54.5882],
+  "caldas-novas": [-17.7414, -48.6253],
+  "gramado": [-29.3747, -50.8764],
+};
+function slugText(s) {
+  return String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+function destCoordsFor(trip) {
+  if (!trip) return null;
+  return DEST_COORDS[slugText(trip.destination)] || null;
+}
+/* Distância em linha reta (km) entre dois pontos — fórmula de Haversine. */
+function haversineKm(lat1, lng1, lat2, lng2) {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+    + Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180)
+    * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+function fmtKm(km) {
+  if (km == null || !isFinite(km)) return "—";
+  if (km < 1) return Math.round(km * 1000) + " m";
+  return km.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " km";
+}
+function fmtEta(min) {
+  if (min == null || !isFinite(min) || min < 0) return null;
+  if (min < 1) return "menos de 1 min";
+  const m = Math.round(min);
+  if (m < 60) return "≈ " + m + " min";
+  return "≈ " + Math.floor(m / 60) + "h" + String(m % 60).padStart(2, "0");
+}
+function fmtStale(updatedAtMs) {
+  if (!updatedAtMs) return "";
+  const min = Math.max(0, Math.round((Date.now() - updatedAtMs) / 60000));
+  if (min < 1) return "agora mesmo";
+  if (min === 1) return "há 1 min";
+  return "há " + min + " min";
+}
+function trackingUpdatedMs(data) {
+  if (!data) return null;
+  const v = data.updatedAt;
+  if (v && typeof v.toDate === "function") { try { return v.toDate().getTime(); } catch { return null; } }
+  if (typeof v === "number") return v;
+  if (typeof v === "string") { const t = Date.parse(v); return isFinite(t) ? t : null; }
+  return null;
+}
+/* Status do ônibus em pt-BR, a partir da posição ao vivo. */
+function trackingStatusFor(trip, pos) {
+  if (!pos || pos.active !== true) return { key: "waiting", text: "O rastreio começa quando o ônibus sair" };
+  const dest = destCoordsFor(trip);
+  const dDest = dest ? haversineKm(pos.lat, pos.lng, dest[0], dest[1]) : null;
+  const dOrig = haversineKm(pos.lat, pos.lng, ORIGIN_COORDS[0], ORIGIN_COORDS[1]);
+  if (dDest != null && dDest < 0.5) return { key: "arrived", text: "Chegou" };
+  if (dDest != null && dDest < 3) return { key: "arriving", text: "Chegando" };
+  if (dOrig < 1) return { key: "boarding", text: "Aguardando embarque" };
+  return { key: "enroute", text: "A caminho" };
+}
+/* Marcador do ônibus: um ÔNIBUS laranja (identidade SB Turismo), não um
+   alfinete — dá para reconhecer de relance no mapa. */
+function busMarkerHtml() {
+  return `<div class="bus-marker"><svg viewBox="0 0 64 64" width="46" height="46" role="img" aria-label="Ônibus"><rect x="8" y="10" width="48" height="34" rx="8" fill="#e8590c" stroke="#c94a08" stroke-width="2"/><rect x="13" y="16" width="12" height="10" rx="2" fill="#cfeefb"/><rect x="27" y="16" width="12" height="10" rx="2" fill="#cfeefb"/><rect x="41" y="16" width="10" height="10" rx="2" fill="#cfeefb"/><rect x="13" y="30" width="38" height="4" fill="#0f3d4a"/><circle cx="20" cy="46" r="6" fill="#16262e"/><circle cx="20" cy="46" r="2.5" fill="#d7dee2"/><circle cx="44" cy="46" r="6" fill="#16262e"/><circle cx="44" cy="46" r="2.5" fill="#d7dee2"/><circle cx="53" cy="34" r="2.5" fill="#ffe08a"/></svg><span class="bus-tag">Ônibus</span></div>`;
+}
+function mapPinHtml(label, color) {
+  return `<div class="map-pin"><span class="map-pin-dot" style="background:${color}"></span><span class="map-pin-label">${esc(label)}</span></div>`;
+}
+
+/* Estado do compartilhamento de localização DESTE celular (a dona no ônibus).
+   Fica fora da tela: trocar de aba ou atualizar a lista de clientes não
+   para o envio — só "Parar rastreio", sair do painel ou fechar a página. */
+let busTracking = {
+  tripId: null, trip: null, watchId: null, wakeLock: null,
+  lastWriteMs: 0, lastLat: null, lastLng: null, lastPos: null, startedAt: null,
+};
+let adminTrackCtl = null; // mapa ao vivo da tela de clientes (não é o envio)
+function trackingDocRef(tripId) {
+  return fbDb.collection("trips").doc(tripId).collection("tracking").doc("live");
+}
+/* Se a tela apagar e acender de novo no meio do rastreio, tenta manter a
+   tela acesa outra vez (o envio do GPS continua mesmo com a tela apagada,
+   mas o Chrome pode pausar o GPS com a tela desligada). */
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && busTracking.watchId != null && !busTracking.wakeLock) {
+    try {
+      if (navigator.wakeLock && navigator.wakeLock.request) {
+        navigator.wakeLock.request("screen").then((wl) => { busTracking.wakeLock = wl; }).catch(() => {});
+      }
+    } catch {}
+  }
+});
+/* Linha de status do cartão de rastreio, conforme o estado atual. */
+function refreshTrackUI(tripId) {
+  const startBtn = $("#trackStartBtn"), stopBtn = $("#trackStopBtn");
+  const statusEl = $("#trackStatus");
+  if (!startBtn || !stopBtn || !statusEl) return;
+  const sharingThis = busTracking.watchId != null && busTracking.tripId === tripId;
+  const sharingOther = busTracking.watchId != null && busTracking.tripId !== tripId;
+  if (sharingThis) {
+    startBtn.disabled = true; stopBtn.disabled = false;
+    updateTrackStatusUI();
+  } else if (sharingOther) {
+    startBtn.disabled = true; stopBtn.disabled = true;
+    statusEl.innerHTML = alertHtml("Já há um rastreio ativo em outra viagem" + (busTracking.trip && busTracking.trip.destination ? " (" + esc(busTracking.trip.destination) + ")" : "") + ". Pare o rastreio dela antes de iniciar aqui.", "error");
+  } else {
+    startBtn.disabled = false; stopBtn.disabled = true;
+    statusEl.innerHTML = alertHtml("Rastreio parado. Toque em Iniciar rastreio quando o ônibus sair — a localização deste celular será enviada aos viajantes com reserva.", "info");
+  }
+}
+function updateTrackStatusUI() {
+  const statusEl = $("#trackStatus");
+  if (!statusEl || busTracking.watchId == null) return;
+  const p = busTracking.lastPos;
+  const when = p ? new Date(p.at).toLocaleTimeString("pt-BR") : null;
+  statusEl.innerHTML = `<div class="alert ok" role="status"><strong>Rastreando…</strong> sua localização está sendo enviada aos viajantes desta viagem.${when ? ` Última posição às ${esc(when)}.` : " Aguardando a primeira posição do GPS…"}</div>`;
+}
+async function startBusTracking(trip) {
+  const statusEl = $("#trackStatus");
+  const setStatus = (msg, kind) => { if (statusEl) statusEl.innerHTML = alertHtml(msg, kind || "info"); };
+  if (!FB || !fbDb) { setStatus("O rastreio ao vivo precisa do Firebase configurado neste painel.", "error"); return; }
+  if (busTracking.watchId != null && busTracking.tripId !== trip.id) {
+    setStatus("Já há um rastreio ativo em outra viagem. Pare o rastreio dela antes de iniciar aqui.", "error");
+    return;
+  }
+  if (!("geolocation" in navigator)) { setStatus("Este navegador não permite compartilhar a localização.", "error"); return; }
+  // Tenta manter a tela acesa enquanto compartilha (celular no ônibus).
+  try {
+    if (navigator.wakeLock && navigator.wakeLock.request) {
+      busTracking.wakeLock = await navigator.wakeLock.request("screen");
+    }
+  } catch {}
+  busTracking.tripId = trip.id; busTracking.trip = trip;
+  busTracking.lastWriteMs = 0; busTracking.lastLat = null; busTracking.lastLng = null;
+  busTracking.lastPos = null; busTracking.startedAt = Date.now();
+  refreshTrackUI(trip.id);
+  setStatus("Pedindo a localização…", "info");
+  const onPos = (pos) => {
+    const c = pos.coords || {};
+    const lat = c.latitude, lng = c.longitude;
+    if (typeof lat !== "number" || typeof lng !== "number") return;
+    busTracking.lastPos = { lat, lng, speed: c.speed, heading: c.heading, at: Date.now() };
+    updateTrackStatusUI();
+    adminMapSetBus([lat, lng]);
+    const movedM = (busTracking.lastLat == null) ? Infinity : haversineKm(busTracking.lastLat, busTracking.lastLng, lat, lng) * 1000;
+    const now = Date.now();
+    if (now - busTracking.lastWriteMs >= 15000 || movedM >= 50) {
+      busTracking.lastWriteMs = now; busTracking.lastLat = lat; busTracking.lastLng = lng;
+      trackingDocRef(trip.id).set({
+        lat, lng,
+        speed: (typeof c.speed === "number" ? c.speed : null),
+        heading: (typeof c.heading === "number" ? c.heading : null),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+        active: true,
+      }, { merge: true }).catch((err) => {
+        setStatus("Não consegui enviar a localização: " + (err && err.message ? err.message : "erro de conexão") + " — verifique a internet e se as regras do Firestore já foram publicadas.", "error");
+      });
+    }
+  };
+  const onErr = (err) => {
+    if (err && err.code === 1) {
+      setStatus("A localização está bloqueada neste celular. Toque no cadeado ao lado do endereço, permita a localização e toque em Iniciar rastreio de novo.", "error");
+    } else if (err && err.code === 2) {
+      setStatus("Não consegui obter a localização. Verifique se o GPS está ligado e tente de novo.", "error");
+    } else {
+      setStatus("O GPS demorou a responder. Continuo tentando…", "info");
+    }
+  };
+  busTracking.watchId = navigator.geolocation.watchPosition(onPos, onErr, { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 });
+  setStatus("Rastreando… sua localização está sendo enviada", "ok");
+}
+async function stopBusTracking() {
+  if (busTracking.watchId != null) { try { navigator.geolocation.clearWatch(busTracking.watchId); } catch {} busTracking.watchId = null; }
+  if (busTracking.wakeLock) { try { await busTracking.wakeLock.release(); } catch {} busTracking.wakeLock = null; }
+  const tripId = busTracking.tripId;
+  busTracking.tripId = null; busTracking.trip = null; busTracking.lastPos = null;
+  if (tripId && FB && fbDb) {
+    try { await trackingDocRef(tripId).set({ active: false, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true }); } catch {}
+  }
+  if (tripId) refreshTrackUI(tripId);
+  const statusEl = $("#trackStatus");
+  if (statusEl) statusEl.innerHTML = alertHtml("Rastreio parado. Os viajantes não veem mais a posição do ônibus.", "info");
+}
+/* Mapa ao vivo da tela de clientes: rota + marcador do ônibus (o mesmo
+   ônibus laranja do site do cliente). O marcador se move com a escuta do
+   Firestore e também na hora, quando este celular está compartilhando. */
+function destroyAdminTrackMap() {
+  if (adminTrackCtl) { try { adminTrackCtl.destroy(); } catch {} adminTrackCtl = null; }
+}
+function adminMapSetBus(ll) {
+  if (!adminTrackCtl || !adminTrackCtl.map) return;
+  if (!adminTrackCtl.busMarker) {
+    adminTrackCtl.busMarker = L.marker(ll, { icon: L.divIcon({ className: "", html: busMarkerHtml(), iconSize: [56, 66], iconAnchor: [28, 37] }), zIndexOffset: 1000 }).addTo(adminTrackCtl.map);
+    adminTrackCtl.map.panTo(ll, { animate: true });
+  } else {
+    adminTrackCtl.busMarker.setLatLng(ll);
+    if (!adminTrackCtl.map.getBounds().contains(ll)) adminTrackCtl.map.panTo(ll, { animate: true });
+  }
+}
+function mountAdminTrackMap(slot, trip) {
+  destroyAdminTrackMap();
+  if (!slot) return;
+  slot.innerHTML = `<div class="live-map" data-role="map"></div><p class="small muted" data-role="mapinfo"></p>`;
+  const mapEl = slot.querySelector('[data-role="map"]');
+  const infoEl = slot.querySelector('[data-role="mapinfo"]');
+  const ctl = { map: null, busMarker: null, unsub: null, destroyed: false };
+  ctl.destroy = function () {
+    ctl.destroyed = true;
+    if (ctl.unsub) { try { ctl.unsub(); } catch {} ctl.unsub = null; }
+    if (ctl.map) { try { ctl.map.remove(); } catch {} ctl.map = null; ctl.busMarker = null; }
+  };
+  if (!FB) { infoEl.textContent = "O mapa ao vivo precisa do Firebase configurado neste painel."; return; }
+  if (typeof L === "undefined") { infoEl.textContent = "O mapa não carregou — verifique a conexão com a internet."; return; }
+  const map = L.map(mapEl, { zoomControl: true, scrollWheelZoom: false });
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a>" }).addTo(map);
+  L.marker(ORIGIN_COORDS, { icon: L.divIcon({ className: "", html: mapPinHtml("Santa Cecília", "#0f3d4a"), iconSize: [120, 44], iconAnchor: [60, 11] }) }).addTo(map);
+  const bounds = [ORIGIN_COORDS];
+  const dest = destCoordsFor(trip);
+  if (dest) {
+    L.marker(dest, { icon: L.divIcon({ className: "", html: mapPinHtml(trip.destination, "#e8590c"), iconSize: [120, 44], iconAnchor: [60, 11] }) }).addTo(map);
+    L.polyline([ORIGIN_COORDS, dest], { color: "#e8590c", weight: 4, opacity: 0.85, dashArray: "8 6" }).addTo(map);
+    bounds.push(dest);
+  }
+  map.fitBounds(bounds, { padding: [30, 30] });
+  ctl.map = map;
+  setTimeout(() => { try { map.invalidateSize(); } catch {} }, 60);
+  adminTrackCtl = ctl;
+  // Posição atual deste celular (se já está compartilhando) aparece na hora.
+  if (busTracking.watchId != null && busTracking.tripId === trip.id && busTracking.lastPos) {
+    adminMapSetBus([busTracking.lastPos.lat, busTracking.lastPos.lng]);
+  }
+  try {
+    ctl.unsub = trackingDocRef(trip.id).onSnapshot((snap) => {
+      if (ctl.destroyed) return;
+      const data = snap.exists ? snap.data() : null;
+      if (!data || data.active !== true || typeof data.lat !== "number" || typeof data.lng !== "number") {
+        infoEl.textContent = "Rastreio parado — toque em Iniciar rastreio quando o ônibus sair.";
+        return;
+      }
+      adminMapSetBus([data.lat, data.lng]);
+      const st = trackingStatusFor(trip, { lat: data.lat, lng: data.lng, active: true });
+      const dDest = dest ? haversineKm(data.lat, data.lng, dest[0], dest[1]) : null;
+      let info = st.text;
+      if (dDest != null) {
+        info += " · faltam " + fmtKm(dDest) + " até " + trip.destination;
+        const speed = (typeof data.speed === "number" ? data.speed : null);
+        if (speed != null && speed >= 2) {
+          const eta = fmtEta((dDest / (speed * 3.6)) * 60);
+          if (eta) info += " · chegada prevista em " + eta;
+        }
+      }
+      const updMs = trackingUpdatedMs(data);
+      if (updMs) info += " · última posição " + fmtStale(updMs);
+      infoEl.textContent = info;
+    }, () => { if (!ctl.destroyed) infoEl.textContent = "Não consegui ler o rastreio desta viagem."; });
+  } catch { infoEl.textContent = "Não consegui ler o rastreio desta viagem."; }
+}
+
 /* ------------------------------ telas (UI) ------------------------------ */
 let adminAuthed = false;
 let adminEmail = null;
@@ -650,6 +929,7 @@ function renderNav() {
 }
 
 async function render() {
+  destroyAdminTrackMap();
   renderNav();
   const s = getSession();
   if (!adminAuthed) {
@@ -724,6 +1004,7 @@ async function renderAdmin() {
     <div class="admin-exit"><a class="btn back small" href="${CLIENT_SITE_URL}" target="_blank" rel="noopener"><span class="back-arrow" aria-hidden="true">←</span> Ver site do cliente</a><button type="button" class="btn secondary small" id="adminLogoutBtn">Sair do painel</button></div>`;
 
   $("#adminLogoutBtn").addEventListener("click", async () => {
+    try { await stopBusTracking(); } catch {}
     await Api.logout({ token: s.adminToken }).catch(() => {});
     adminAuthed = false; adminEmail = null; adminTab = "resumo"; adminDetail = null;
     render();
@@ -819,6 +1100,7 @@ function bookingTable(list, withTrip) {
 }
 
 async function bindPassengers(tripId) {
+  destroyAdminTrackMap();
   const slot = $("#passengerSlot");
   if (!slot) return;
   const s = getSession();
@@ -840,13 +1122,28 @@ async function bindPassengers(tripId) {
               Marcar como ${b.paymentStatus === "pago" ? "pendente" : "pago"}</button>
             ${b.traveler.phone ? `<a class="btn small green" href="${waLink(b.traveler.phone)}" target="_blank" rel="noopener">Chamar no WhatsApp</a>` : ""}
           </div>
-        </article>`).join("")}`;
+        </article>`).join("")}
+      <div class="card" id="trackCard">
+        <h2>Rastreio do ônibus</h2>
+        <p class="muted">Compartilhe a localização deste celular enquanto estiver no ônibus: os viajantes com reserva nesta viagem veem o ônibus ao vivo no mapa deles.</p>
+        <div id="trackStatus"></div>
+        <div class="row-actions">
+          <button type="button" class="btn green" id="trackStartBtn">Iniciar rastreio</button>
+          <button type="button" class="btn danger" id="trackStopBtn" disabled>Parar rastreio</button>
+        </div>
+        <p class="small muted">Mantenha esta tela aberta enquanto o ônibus estiver a caminho. A posição é enviada a cada ~15 segundos.</p>
+        <div id="adminTrackMapSlot"></div>
+      </div>`;
     slot.querySelectorAll("[data-pay]").forEach((btn) => btn.addEventListener("click", async () => {
       try {
         await Api.adminSetPaymentStatus({ token: s.adminToken, bookingId: btn.dataset.pay, paymentStatus: btn.dataset.status });
         bindPassengers(tripId);
       } catch (err) { const m = $("#passMsg"); if (m) m.innerHTML = alertHtml(err.message); }
     }));
+    $("#trackStartBtn").addEventListener("click", () => startBusTracking(trip));
+    $("#trackStopBtn").addEventListener("click", () => stopBusTracking());
+    refreshTrackUI(trip.id);
+    mountAdminTrackMap($("#adminTrackMapSlot"), trip);
   } catch (err) { slot.innerHTML = alertHtml(err.message); }
 }
 
