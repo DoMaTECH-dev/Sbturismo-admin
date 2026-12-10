@@ -106,6 +106,7 @@ img { max-width: 100%; display: block; }
 
 h1 { font-size: 30px; line-height: 1.2; margin: 8px 0 10px; }
 h2 { font-size: 21px; margin: 24px 0 8px; }
+h2.center { text-align: center; }
 h3 { font-size: 17px; margin: 18px 0 6px; }
 p { color: #33475b; }
 .lead { font-size: 17px; }
@@ -200,10 +201,10 @@ a.btn, a.btn.back, .admin-exit a.btn,
 .badge.pago { background: var(--green-bg); color: var(--green); }
 .badge.pendente { background: var(--amber-bg); color: var(--amber); }
 .badge.cancelada { background: var(--red-bg); color: var(--red); }
-a.badge.wpp { background: #25d366; color: #fff; text-decoration: none; }
+a.badge.wpp { background: #128c7e; color: #fff; text-decoration: none; }
 a.badge.wpp svg { vertical-align: -2px; margin-right: 4px; }
 .btn.green svg { vertical-align: -2px; margin-right: 6px; }
-.pill-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.pill-row { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; }
 .pill-row .badge { font-size: 15px; padding: 7px 16px; }
 .pill-row .badge.wpp svg { width: 16px; height: 16px; }
 
