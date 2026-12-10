@@ -199,6 +199,9 @@ a.btn, a.btn.back, .admin-exit a.btn,
 .badge.pago { background: var(--green-bg); color: var(--green); }
 .badge.pendente { background: var(--amber-bg); color: var(--amber); }
 .badge.cancelada { background: var(--red-bg); color: var(--red); }
+a.badge.wpp { background: #25d366; color: #fff; text-decoration: none; }
+a.badge.wpp svg { vertical-align: -2px; margin-right: 4px; }
+.btn.green svg { vertical-align: -2px; margin-right: 6px; }
 
 .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0; }
 /* Abas do painel (Resumo / Viagens / Viajantes): fortes também — aba
