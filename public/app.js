@@ -908,7 +908,7 @@ function renderAdminDetail(detail, data) {
   }
   if (detail.kind === "bookings") {
     const list = bookings.filter((b) => !b.cancelled);
-    return `<h2>Reservas confirmadas (${list.length})</h2>` + bookingTable(list, true);
+    return `<h2 class="center">Reservas confirmadas (${list.length})</h2>` + bookingTable(list, true);
   }
   if (detail.kind === "people") {
     const byTrip = {};
