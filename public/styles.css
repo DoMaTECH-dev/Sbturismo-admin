@@ -172,7 +172,7 @@ a.btn, a.btn.back, .admin-exit a.btn,
    lado a lado (empilham no celular estreito) e menores que os botões
    principais — nada de botão em largura total. */
 .admin-exit { display: flex; gap: 10px; flex-wrap: wrap; margin: 28px 0 8px; }
-.admin-exit .btn { flex: 1 1 auto; margin: 0; }
+.admin-exit .btn { flex: 1 1 0; margin: 0; }
 @media (max-width: 480px) {
   .stat { padding: 20px 16px; }
   .stat .num { font-size: 34px; }
