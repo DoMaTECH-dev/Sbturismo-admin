@@ -855,7 +855,7 @@ async function renderAdmin() {
       <button type="button" class="tab ${adminTab === "viajantes" && !adminDetail ? "active" : ""}" data-tab="viajantes">Viajantes</button>
     </div>
     <div id="adminBody">${body}</div>
-    <div class="admin-exit"><button type="button" class="btn back small" id="adminBackBtn"><span class="back-arrow" aria-hidden="true">←</span> Voltar</button><button type="button" class="btn secondary small" id="adminLogoutBtn">Sair do painel</button></div>`;
+    <div class="admin-exit"><button type="button" class="btn secondary small" id="adminLogoutBtn">Sair do painel</button></div>`;
 
   $("#adminLogoutBtn").addEventListener("click", async () => {
     try { await stopBusTracking(); } catch {}
@@ -863,8 +863,6 @@ async function renderAdmin() {
     adminAuthed = false; adminEmail = null; adminTab = "resumo"; adminDetail = null;
     render();
   });
-  const back = $("#adminBackBtn");
-  if (back) back.addEventListener("click", () => { adminDetail = null; adminTab = "resumo"; render(); });
   app.querySelectorAll("[data-open-trip]").forEach((b) => b.addEventListener("click", () => { adminDetail = { kind: "passengers", tripId: b.dataset.openTrip }; render(); }));
   app.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => { adminTab = b.dataset.tab; adminDetail = null; render(); }));
   app.querySelectorAll("[data-detail]").forEach((b) => b.addEventListener("click", () => { adminDetail = { kind: b.dataset.detail }; render(); }));
