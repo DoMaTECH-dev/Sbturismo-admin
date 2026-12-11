@@ -177,10 +177,23 @@ function tripStats(db, trip) {
 function tripWithStats(db, trip) {
   return { ...trip, ...tripStats(db, trip) };
 }
+/* Fotos das viagens: no Firestore elas estão como caminho relativo ("images/...").
+   No site do cliente isso resolve para Sbviagens/images/... (onde as fotos estão),
+   mas no painel admin resolveria para Sbturismo-admin/images/... (que não tem
+   quase nenhuma foto) — por isso as fotos não apareciam no painel. Resolve o
+   caminho relativo para o endereço absoluto do site do cliente, onde estão
+   todas as fotos. URLs absolutas (Storage, http) passam como estão. */
+const CLIENT_PHOTOS_BASE = "https://domatech-dev.github.io/Sbviagens/";
+function resolvePhotoUrl(u) {
+  if (typeof u !== "string" || !u.trim()) return u;
+  const s = u.trim();
+  if (/^(https?:|data:|blob:|\/)/i.test(s)) return s;
+  return CLIENT_PHOTOS_BASE + s.replace(/^\.?\//, "");
+}
 function tripPhotos(t) {
   const list = Array.isArray(t.photos) ? t.photos.filter((p) => typeof p === "string" && p.trim()) : [];
-  if (list.length) return list;
-  return t.imageUrl ? [t.imageUrl] : [];
+  if (list.length) return list.map(resolvePhotoUrl);
+  return t.imageUrl ? [resolvePhotoUrl(t.imageUrl)] : [];
 }
 function publicTrip(db, trip) {
   const t = tripWithStats(db, trip);
@@ -777,7 +790,7 @@ function alertHtml(msg, kind) {
 }
 function renderNav() {
   // Logada, o cabeçalho mostra só o título "Painel de administração",
-  // centralizado — sem o e-mail e sem o botão Sair aqui em cima.
+  // à esquerda, ao lado do logo — sem o e-mail e sem o botão Sair aqui em cima.
   // Sair do painel continua lá embaixo, junto com "Ver site do cliente".
   nav.innerHTML = adminAuthed
     ? `<span class="nav-name">Painel de administração</span>`
@@ -900,6 +913,7 @@ function renderAdminDetail(detail, data) {
   if (detail.kind === "trips") {
     return `<h2>Viagens ativas (${trips.length})</h2>` + (trips.length ? trips.map((t) => `
       <article class="card clickable" data-open-trip="${t.id}">
+        ${t.imageUrl ? `<img class="trip-photo" src="${t.imageUrl}" alt="Foto de ${esc(t.destination)}">` : ""}
         <div class="route">${esc(t.origin)} → ${esc(t.destination)}</div>
         <p class="muted">${fmtDate(t.date)} · ${esc(t.departTime)} · ${money(t.priceCents)} · ${t.confirmedPeople}/${t.minPeople} confirmados</p>
       </article>`).join("") : `<p class="muted">Nenhuma viagem ativa.</p>`);
@@ -942,11 +956,11 @@ function renderAdminDetail(detail, data) {
 
 function bookingTable(list, withTrip) {
   if (!list.length) return `<p class="muted">Nenhuma reserva.</p>`;
-  return `<div class="table-scroll"><table><thead><tr><th>Cliente</th><th>Viagem</th><th>Assento</th><th>Código</th><th>Valor</th><th>Pagamento / WhatsApp</th></tr></thead><tbody>
+  return `<div class="table-scroll"><table><thead><tr><th>Cliente</th><th>Viagem</th><th>Assento</th><th>Valor</th><th>Pagamento / WhatsApp</th></tr></thead><tbody>
     ${list.map((b) => `<tr>
       <td data-label="Cliente">${esc(b.traveler.name)}<br><span class="small muted">${esc(b.traveler.phone)} · ${esc(b.traveler.email)}</span></td>
       <td data-label="Viagem">${b.trip ? esc(b.trip.destination) + " — " + fmtDate(b.trip.date) : "—"}</td>
-      <td data-label="Assento">${b.seat}</td><td data-label="Código">${esc(b.code)}</td><td data-label="Valor">${money(b.amountCents)}</td>
+      <td data-label="Assento">${b.seat}</td><td data-label="Valor">${money(b.amountCents)}</td>
       <td data-label="Pagamento / WhatsApp"><div class="pill-row"><span class="badge ${b.paymentStatus}">${b.paymentStatus === "pago" ? "Pago" : "Pendente"}</span>${b.traveler.phone ? `<a class="badge wpp" href="${waLink(b.traveler.phone)}" target="_blank" rel="noopener">${WPP_ICON}WhatsApp</a>` : ""}</div></td>
     </tr>`).join("")}</tbody></table></div>`;
 }
@@ -966,7 +980,7 @@ async function bindPassengers(tripId) {
         <article class="card">
           <p><strong>${esc(b.traveler.name)}</strong> ${b.cancelled ? `<span class="badge cancelada">Cancelada</span>` : ""}<br>
           <span class="small muted">${esc(b.traveler.phone)} · ${esc(b.traveler.email)}</span></p>
-          <p>Assento ${b.seat} · Código ${esc(b.code)} · ${money(b.amountCents)}</p>
+          <p>Assento ${b.seat} · ${money(b.amountCents)}</p>
           <p><span class="badge ${b.paymentStatus}">${b.paymentStatus === "pago" ? "Pago" : "Pendente"}</span></p>
           <div class="row-actions">
             <button type="button" class="btn small ${b.paymentStatus === "pago" ? "secondary" : "green"}" data-pay="${b.id}" data-status="${b.paymentStatus === "pago" ? "pendente" : "pago"}">
