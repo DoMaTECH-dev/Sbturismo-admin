@@ -89,8 +89,8 @@ img { max-width: 100%; display: block; }
 .logo { font-size: 28px; font-weight: 800; color: var(--text); text-decoration: none; white-space: nowrap; }
 .logo span { color: var(--accent-2); }
 .tagline { margin-top: 5px; letter-spacing: 2px; font-size: 11px; color: var(--muted); text-transform: uppercase; white-space: nowrap; }
-.topnav { margin-left: auto; display: flex; align-items: center; gap: 20px; flex-wrap: nowrap; flex: 1; justify-content: center; }
-/* Título "Painel de administração" no cabeçalho: escuro, forte e centralizado. */
+.topnav { margin-left: auto; display: flex; align-items: center; gap: 20px; flex-wrap: nowrap; flex: 1; justify-content: flex-start; }
+/* Título "Painel de administração" no cabeçalho: escuro, forte, à esquerda ao lado do logo. */
 .topnav .nav-name { color: var(--text); font-weight: 800; font-size: 17px; text-align: center; }
 .nav-link { background: none; border: none; padding: 8px 2px; color: var(--text); font-weight: 600; white-space: nowrap; }
 .nav-link.active { color: var(--accent-2); }
@@ -202,7 +202,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .badge.pago { background: var(--green-bg); color: var(--green); }
 .badge.pendente { background: var(--amber-bg); color: var(--amber); }
 .badge.cancelada { background: var(--red-bg); color: var(--red); }
-a.badge.wpp { background: #128c7e; color: #fff; text-decoration: none; }
+a.badge.wpp { background: #075e54; color: #fff; text-decoration: none; }
 a.badge.wpp svg { vertical-align: -2px; margin-right: 4px; }
 .btn.green svg { vertical-align: -2px; margin-right: 6px; }
 .pill-row { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; }
@@ -236,6 +236,8 @@ a.badge.wpp svg { vertical-align: -2px; margin-right: 4px; }
    mosaico, para nomes, e-mails, telefones e CPFs ficarem legíveis. */
 table { width: 100%; border-collapse: collapse; font-size: 15px; background: #fff; border-radius: 12px; box-shadow: 0 2px 12px rgba(15, 61, 74, 0.10); }
 th, td { text-align: left; padding: 9px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+/* Assento e Valor ficam numa linha só, sem quebrar para baixo — o valor "R$ 0,00" não pode cair para a linha de baixo. */
+td[data-label="Assento"], td[data-label="Valor"] { white-space: nowrap; }
 th { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: 0.4px; }
 .row-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 
