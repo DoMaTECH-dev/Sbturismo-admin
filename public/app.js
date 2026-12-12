@@ -596,6 +596,7 @@ function validateTripInput(input, isNew) {
   t.minPeople = Number(t.minPeople);
   if (!t.minPeople || t.minPeople < 1 || t.minPeople > 60) throw new Error("O mínimo de pessoas precisa ser de 1 a 60.");
   t.description = String(t.description || "").slice(0, 2000);
+  t.whatsappGroupUrl = String(t.whatsappGroupUrl || "").trim() || null;
   t.amenities = Array.isArray(t.amenities) ? t.amenities.filter(Boolean).slice(0, 8).map((a) => String(a).slice(0, 40)) : [];
   t.arriveTime = String(t.arriveTime || "").trim();
   t.arriveNextDay = !!t.arriveNextDay;
@@ -1374,6 +1375,9 @@ async function renderTripForm(editTripId) {
       <textarea id="tAmenities" rows="3" placeholder="Ar-condicionado&#10;Poltronas reclináveis&#10;Wi-Fi">${esc(t && t.amenities ? t.amenities.join("\n") : "")}</textarea>
       <label for="tDesc">Descrição e observações da viagem — como vai ser</label>
       <textarea id="tDesc" rows="4" maxlength="2000" placeholder="Conte como vai ser a viagem: embarque, paradas, o que está incluído...">${esc(t ? t.description || "" : "")}</textarea>
+      <label for="tGroup">Link do grupo do WhatsApp da viagem (opcional)</label>
+      <input id="tGroup" type="url" placeholder="https://chat.whatsapp.com/..." value="${esc(t ? t.whatsappGroupUrl || "" : "")}">
+      <p class="small muted">Cole aqui o link de convite do grupo do WhatsApp desta viagem. Os viajantes com reserva veem o botão "Grupo do WhatsApp" em "Minhas viagens" e entram direto no grupo.</p>
       <label for="tPhoto">Fotos da viagem (portfólio) — adicione várias fotos (máx. 10)</label>
       <input id="tPhoto" type="file" accept="image/jpeg,image/png,image/webp" multiple>
       <p class="small muted">Fotos JPG, PNG ou WebP, até 6 MB cada. A primeira foto é a capa da viagem (a que aparece no cartão). Toque em “Remover” para tirar uma foto do portfólio.</p>
@@ -1422,7 +1426,7 @@ async function renderTripForm(editTripId) {
       priceCents: Math.round(Number($("#tPrice").value) * 100),
       busClass: $("#tClass").value, totalSeats: $("#tSeats").value, minPeople: $("#tMin").value,
       amenities: $("#tAmenities").value.split("\n").map((x) => x.trim()).filter(Boolean),
-      description: $("#tDesc").value, photos: tripFormPhotos, imageUrl: tripFormPhotos[0] || null,
+      description: $("#tDesc").value, whatsappGroupUrl: ($("#tGroup").value || "").trim() || null, photos: tripFormPhotos, imageUrl: tripFormPhotos[0] || null,
     };
     try {
       let r;
