@@ -39,10 +39,52 @@ a { color: var(--accent); }
 .mosaic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mosaic::after { content: ""; position: absolute; inset: 0; background: rgba(238, 246, 251, 0.15); }
 .topbar, main, .footer { position: relative; z-index: 1; }
-/* Cabeçalho sobre o mosaico: fundo branco SÓLIDO (não translúcido) para o
-   logo e os botões Entrar / Criar conta nunca ficarem invisíveis sobre as
-   fotos — contraste forte, com borda e sombra marcando a faixa. */
-.topbar { background: #ffffff; border: 1px solid #e3e9ec; border-radius: 16px; margin-top: 12px; box-shadow: 0 4px 16px rgba(15, 61, 74, 0.16); }
+/* Liquid Glass: superfície translúcida, reflexos e bordas iluminadas. */
+.topbar {
+  position: relative;
+  isolation: isolate;
+  background: rgba(255, 255, 255, 0.16);
+  -webkit-backdrop-filter: blur(6px) saturate(160%);
+  backdrop-filter: blur(6px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.48);
+  border-radius: 16px;
+  margin-top: 12px;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.78), inset 0 -10px 24px rgba(255, 255, 255, 0.1), 0 18px 40px rgba(0, 0, 0, 0.22);
+}
+@supports (backdrop-filter: url(#glass-refraction)) {
+  .topbar {
+    -webkit-backdrop-filter: url(#glass-refraction) blur(6px) saturate(160%);
+    backdrop-filter: url(#glass-refraction) blur(6px) saturate(160%);
+  }
+}
+.topbar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 18% -25%, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.18) 38%, transparent 72%), linear-gradient(110deg, rgba(255, 255, 255, 0.3), transparent 42%, rgba(255, 255, 255, 0.2));
+}
+.topbar::after {
+  content: "";
+  position: absolute;
+  inset: 1px 12px auto;
+  z-index: 2;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.85) 18%, rgba(255, 255, 255, 0.45) 72%, transparent);
+}
+.topbar > * {
+  position: relative;
+  z-index: 1;
+}
+.topbar .logo, .topbar .nav-name, .topbar .nav-link {
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.65);
+}
+@supports not ((backdrop-filter: blur(6px)) or (-webkit-backdrop-filter: blur(6px))) {
+  .topbar { background: linear-gradient(125deg, rgba(255, 255, 255, 0.48), rgba(255, 255, 255, 0.18)); }
+}
 /* Título da home sobre o mosaico: painel branco translúcido, fotos vivas ao redor. */
 .home-intro { background: rgba(255, 255, 255, 0.88); border-radius: 16px; padding: 18px 20px; margin: 8px 0 18px; box-shadow: 0 2px 12px rgba(15, 61, 74, 0.10); }
 .home-intro p:first-child { margin-top: 0; }

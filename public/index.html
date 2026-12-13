@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>SB Turismo — Painel de administração</title>
 <meta name="description" content="Painel de administração da SB Turismo — viagens, reservas e viajantes. Acesso só da dona do aplicativo.">
-<link rel="stylesheet" href="styles.css?v=20261209m">
+<link rel="stylesheet" href="styles.css?v=20261212a">
 </head>
 <body>
 <!-- Mosaico de turismo ao fundo, igual ao site do cliente: azulejos de fotos
@@ -22,6 +22,12 @@
   <span class="logo-block"><span class="logo">SB <span>Turismo</span></span></span>
   <nav class="topnav" id="topNav"></nav>
 </header>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <filter id="glass-refraction">
+    <feTurbulence type="fractalNoise" baseFrequency="0.015 0.025" numOctaves="2" result="noise" />
+    <feDisplacementMap in="SourceGraphic" in2="noise" scale="14" xChannelSelector="R" yChannelSelector="G" />
+  </filter>
+</svg>
 
 <main id="app" class="container" aria-live="polite"></main>
 
