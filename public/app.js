@@ -269,6 +269,27 @@ function fbTravelerFromDoc(doc) {
   const d = doc.data() || {};
   return { id: doc.id, ...d };
 }
+/* Link do grupo de WhatsApp: mora no documento PRIVADO da viagem
+   (trips/{tripId}/private/whatsapp), fora do documento público que
+   qualquer visitante lê. Só a dona escreve; só a dona e quem tem
+   reserva na viagem leem (ver firestore.rules). No formulário a Sandra
+   cola o link no mesmo campo de sempre. */
+function fbWhatsappDocRef(tripId) {
+  return fbDb.collection("trips").doc(tripId).collection("private").doc("whatsapp");
+}
+async function fbReadWhatsappGroupUrl(tripId, fallback) {
+  try {
+    const doc = await fbWhatsappDocRef(tripId).get();
+    const url = doc.exists ? String((doc.data() || {}).whatsappGroupUrl || "") : "";
+    if (/^https:\/\/(chat\.whatsapp\.com|wa\.me)\//.test(url)) return url;
+  } catch (e) { console.warn("Não foi possível ler o link do grupo da viagem:", e); }
+  /* Transição da migração: link antigo ainda no documento público. */
+  return fallback || null;
+}
+async function fbWriteWhatsappGroupUrl(tripId, url) {
+  if (url) await fbWhatsappDocRef(tripId).set({ whatsappGroupUrl: url });
+  else await fbWhatsappDocRef(tripId).delete();
+}
 async function fbLoadAll() {
   const [tripsSnap, bookingsSnap, travelersSnap] = await Promise.all([
     fbDb.collection("trips").get(),
@@ -276,6 +297,11 @@ async function fbLoadAll() {
     fbDb.collection("travelers").get(),
   ]);
   const trips = tripsSnap.docs.map(fbTripFromDoc);
+  /* O formulário de edição mostra o link atual: busca no privado, com
+     fallback pro link antigo do documento público (migração). */
+  await Promise.all(trips.map(async (t) => {
+    t.whatsappGroupUrl = await fbReadWhatsappGroupUrl(t.id, t.whatsappGroupUrl);
+  }));
   const bookings = bookingsSnap.docs.map(fbBookingFromDoc);
   const travelers = travelersSnap.docs.map(fbTravelerFromDoc);
   return { trips, bookings, travelers, db: { trips, bookings, accounts: travelers } };
@@ -313,7 +339,12 @@ async function uploadTripPhotos(photos, tripId) {
   return { photos: out.slice(0, 10), warnings };
 }
 function fbTripForWrite(t) {
-  return { ...t, price: t.priceCents / 100 };
+  /* O documento PÚBLICO da viagem nunca guarda o link do grupo: ele vai
+     pro documento privado (fbWriteWhatsappGroupUrl). Como a gravação é
+     set() do documento inteiro, tirar o campo aqui também remove um
+     link antigo que ainda estivesse no público. */
+  const { whatsappGroupUrl, ...rest } = t;
+  return { ...rest, price: t.priceCents / 100 };
 }
 
 async function fbAdminStatus() {
@@ -373,6 +404,9 @@ async function fbAdminCreateTrip({ trip }) {
   t.cancelled = false; t.createdAt = new Date().toISOString();
   const up = await uploadTripPhotos(t.photos || [], t.id);
   t.photos = up.photos; t.imageUrl = up.photos[0] || null;
+  /* Privado primeiro: se gravar o link falhar, nada foi publicado e o
+     erro aparece na tela, sem perder o link. */
+  await fbWriteWhatsappGroupUrl(t.id, t.whatsappGroupUrl);
   await ref.set(fbTripForWrite(t));
   return { ok: true, trip: publicTrip({ trips: [t], bookings: [], accounts: [] }, t), photoWarnings: up.warnings };
 }
@@ -386,6 +420,11 @@ async function fbAdminUpdateTrip({ tripId, trip }) {
   t.id = existing.id; t.cancelled = existing.cancelled; t.createdAt = existing.createdAt;
   const up = await uploadTripPhotos(t.photos || [], t.id);
   t.photos = up.photos; t.imageUrl = up.photos[0] || null;
+  /* Privado primeiro, público depois: salvar a viagem migra o link pro
+     documento privado e o set() sem o campo apaga o link antigo do
+     documento público. Se o privado falhar, o público fica como estava
+     e nenhum link se perde. */
+  await fbWriteWhatsappGroupUrl(t.id, t.whatsappGroupUrl);
   await ref.set(fbTripForWrite(t));
   return { ok: true, trip: publicTrip({ trips: [t], bookings: [], accounts: [] }, t), photoWarnings: up.warnings };
 }
@@ -398,6 +437,7 @@ async function fbAdminDeleteTrip({ tripId }) {
   if (bs.docs.some((d) => { const b = d.data() || {}; return b.accountId && !b.cancelled; })) throw new Error("Essa viagem tem reserva de viajante com conta. Cancele a viagem em vez de excluir, para não apagar o registro do viajante.");
   const batch = fbDb.batch();
   bs.docs.forEach((d) => batch.delete(d.ref));
+  batch.delete(fbWhatsappDocRef(tripId));
   batch.delete(ref);
   await batch.commit();
   return { ok: true };
