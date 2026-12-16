@@ -597,6 +597,9 @@ function validateTripInput(input, isNew) {
   if (!t.minPeople || t.minPeople < 1 || t.minPeople > 60) throw new Error("O mínimo de pessoas precisa ser de 1 a 60.");
   t.description = String(t.description || "").slice(0, 2000);
   t.whatsappGroupUrl = String(t.whatsappGroupUrl || "").trim() || null;
+  if (t.whatsappGroupUrl && !/^https:\/\/(chat\.whatsapp\.com|wa\.me)\//.test(t.whatsappGroupUrl)) {
+    throw new Error("O link do grupo precisa ser o convite do WhatsApp (https://chat.whatsapp.com/...).");
+  }
   t.amenities = Array.isArray(t.amenities) ? t.amenities.filter(Boolean).slice(0, 8).map((a) => String(a).slice(0, 40)) : [];
   t.arriveTime = String(t.arriveTime || "").trim();
   t.arriveNextDay = !!t.arriveNextDay;
@@ -843,7 +846,7 @@ async function renderAdmin() {
       <div id="adminMsg"></div>
       ${trips.length === 0 ? `<div class="card"><p>Nenhuma viagem cadastrada. Crie a primeira viagem única — ela aparece no site do cliente para os viajantes.</p></div>` : trips.map((t) => `
         <article class="card">
-          ${t.imageUrl ? `<img class="trip-photo" src="${t.imageUrl}" alt="Foto de ${esc(t.destination)}">` : ""}
+          ${t.imageUrl ? `<img class="trip-photo" src="${esc(t.imageUrl)}" alt="Foto de ${esc(t.destination)}">` : ""}
           <div class="route">${esc(t.origin)} → ${esc(t.destination)}</div>
           <p class="muted">${fmtDate(t.date)} · ${esc(t.departTime)} · ${money(t.priceCents)} · ${t.confirmedPeople}/${t.minPeople} confirmados · ${t.seatsLeft} vagas</p>
           <div class="progress"><div style="width:${t.progress}%"></div></div>
@@ -914,7 +917,7 @@ function renderAdminDetail(detail, data) {
   if (detail.kind === "trips") {
     return `<h2>Viagens ativas (${trips.length})</h2>` + (trips.length ? trips.map((t) => `
       <article class="card clickable" data-open-trip="${t.id}">
-        ${t.imageUrl ? `<img class="trip-photo" src="${t.imageUrl}" alt="Foto de ${esc(t.destination)}">` : ""}
+        ${t.imageUrl ? `<img class="trip-photo" src="${esc(t.imageUrl)}" alt="Foto de ${esc(t.destination)}">` : ""}
         <div class="route">${esc(t.origin)} → ${esc(t.destination)}</div>
         <p class="muted">${fmtDate(t.date)} · ${esc(t.departTime)} · ${money(t.priceCents)} · ${t.confirmedPeople}/${t.minPeople} confirmados</p>
       </article>`).join("") : `<p class="muted">Nenhuma viagem ativa.</p>`);
@@ -961,8 +964,8 @@ function bookingTable(list, withTrip) {
     ${list.map((b) => `<tr>
       <td data-label="Cliente">${esc(b.traveler.name)}<br><span class="small muted">${esc(b.traveler.phone)} · ${esc(b.traveler.email)}</span></td>
       <td data-label="Viagem">${b.trip ? esc(b.trip.destination) + " — " + fmtDate(b.trip.date) : "—"}</td>
-      <td data-label="Assento">${b.seat}</td><td data-label="Valor">${money(b.amountCents)}</td>
-      <td data-label="Pagamento / WhatsApp"><div class="pill-row"><span class="badge ${b.paymentStatus}">${b.paymentStatus === "pago" ? "Pago" : "Pendente"}</span>${b.traveler.phone ? `<a class="badge wpp" href="${waLink(b.traveler.phone)}" target="_blank" rel="noopener">${WPP_ICON}WhatsApp</a>` : ""}</div></td>
+      <td data-label="Assento">${esc(b.seat)}</td><td data-label="Valor">${money(b.amountCents)}</td>
+      <td data-label="Pagamento / WhatsApp"><div class="pill-row"><span class="badge ${b.paymentStatus === "pago" ? "pago" : "pendente"}">${b.paymentStatus === "pago" ? "Pago" : "Pendente"}</span>${b.traveler.phone ? `<a class="badge wpp" href="${waLink(b.traveler.phone)}" target="_blank" rel="noopener">${WPP_ICON}WhatsApp</a>` : ""}</div></td>
     </tr>`).join("")}</tbody></table></div>`;
 }
 
@@ -981,10 +984,10 @@ async function bindPassengers(tripId) {
         <article class="card">
           <p><strong>${esc(b.traveler.name)}</strong> ${b.cancelled ? `<span class="badge cancelada">Cancelada</span>` : ""}<br>
           <span class="small muted">${esc(b.traveler.phone)} · ${esc(b.traveler.email)}</span></p>
-          <p>Assento ${b.seat} · ${money(b.amountCents)}</p>
-          <p><span class="badge ${b.paymentStatus}">${b.paymentStatus === "pago" ? "Pago" : "Pendente"}</span></p>
+          <p>Assento ${esc(b.seat)} · ${money(b.amountCents)}</p>
+          <p><span class="badge ${b.paymentStatus === "pago" ? "pago" : "pendente"}">${b.paymentStatus === "pago" ? "Pago" : "Pendente"}</span></p>
           <div class="row-actions">
-            <button type="button" class="btn small ${b.paymentStatus === "pago" ? "secondary" : "green"}" data-pay="${b.id}" data-status="${b.paymentStatus === "pago" ? "pendente" : "pago"}">
+            <button type="button" class="btn small ${b.paymentStatus === "pago" ? "secondary" : "green"}" data-pay="${esc(b.id)}" data-status="${b.paymentStatus === "pago" ? "pendente" : "pago"}">
               Marcar como ${b.paymentStatus === "pago" ? "pendente" : "pago"}</button>
             ${b.traveler.phone ? `<a class="btn small green" href="${waLink(b.traveler.phone)}" target="_blank" rel="noopener">${WPP_ICON}Chamar no WhatsApp</a>` : ""}
           </div>
@@ -1394,7 +1397,7 @@ async function renderTripForm(editTripId) {
   function updatePhotoList() {
     const list = $("#photoList");
     if (!list) return;
-    list.innerHTML = tripFormPhotos.map((p, i) => `<div class="photo-item"><img src="${p}" alt="Foto ${i + 1} da viagem">${i === 0 ? `<span class="cover-tag">Capa</span>` : ""}<button type="button" class="btn small secondary" data-remove-photo="${i}">Remover</button></div>`).join("");
+    list.innerHTML = tripFormPhotos.map((p, i) => `<div class="photo-item"><img src="${esc(p)}" alt="Foto ${i + 1} da viagem">${i === 0 ? `<span class="cover-tag">Capa</span>` : ""}<button type="button" class="btn small secondary" data-remove-photo="${i}">Remover</button></div>`).join("");
     list.querySelectorAll("[data-remove-photo]").forEach((b) => b.addEventListener("click", () => { tripFormPhotos.splice(Number(b.dataset.removePhoto), 1); updatePhotoList(); }));
   }
   updatePhotoList();
