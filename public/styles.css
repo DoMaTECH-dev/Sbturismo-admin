@@ -511,4 +511,3 @@ body.login-page .topbar, body.login-page .footer { display: none; }
 /* Admin: título continua à esquerda, ao lado do logo, como antes. */
 @media (min-width: 601px) { .glass-tabs { margin-left: 0; } }
 
-/* Saída do ônibus após login admin: overlay só depois do acesso passar. *
