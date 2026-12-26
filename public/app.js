@@ -836,9 +836,11 @@ function renderNav() {
   // Logada, o cabeçalho mostra só o título "Painel de administração",
   // à esquerda, ao lado do logo — sem o e-mail e sem o botão Sair aqui em cima.
   // Sair do painel continua lá embaixo, junto com "Ver site do cliente".
-  nav.innerHTML = adminAuthed
-    ? `<span class="nav-name">Painel de administração</span>`
-    : `<span class="nav-name">Área administrativa</span>`;
+  const label = adminAuthed ? "Painel de administração" : "Área administrativa";
+  nav.innerHTML = `<div class="glass-tabs"><span class="glass-lens" aria-hidden="true"></span><span class="glass-tab on" aria-label="${label}"><span class="glass-tab-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5z"/></svg></span><span class="glass-tab-label">${label}</span></span></div>`;
+  const lens = nav.querySelector(".glass-lens");
+  const on = nav.querySelector(".glass-tab.on");
+  if (lens && on) { lens.style.left = (on.offsetLeft - 8) + "px"; lens.style.width = (on.offsetWidth + 16) + "px"; }
 }
 
 async function render() {
