@@ -1091,15 +1091,27 @@ function renderAdminSetup() {
 }
 
 
-/* Quando o acesso do login passa: fumaça atrás do ônibus, ele arranca
-   para a frente e só então o painel abre. */
+/* Quando o acesso do login passa: o formulário some, o ônibus fecha a
+   porta e sai sem áudio e só então o painel abre. Erro de login não
+   chama isto; se o vídeo falhar ou demorar, o tempo limite libera. */
 function busDepart(next) {
-  const bus = document.querySelector(".cartoon-bus");
   const form = document.querySelector("#adminLoginForm");
-  if (!bus) return next();
-  bus.classList.add("departing");
   if (form) form.classList.add("leaving");
-  setTimeout(next, 1250);
+  let done = false;
+  const finish = () => { if (!done) { done = true; overlay.remove(); next(); } };
+  const overlay = document.createElement("div");
+  overlay.className = "bus-depart-overlay";
+  overlay.innerHTML = '<video src="onibus-saida.mp4?v=20261226g" muted playsinline preload="auto" aria-label="Ônibus azul SB Turismo fechando a porta e saindo"></video>';
+  document.body.appendChild(overlay);
+  const video = overlay.querySelector("video");
+  video.muted = true; video.volume = 0;
+  try { video.currentTime = 1.2; } catch (e) {}
+  video.playbackRate = 1.45;
+  video.addEventListener("ended", finish, { once: true });
+  video.addEventListener("error", finish, { once: true });
+  const playPromise = video.play && video.play();
+  if (playPromise && playPromise.catch) playPromise.catch(finish);
+  setTimeout(finish, 7500);
 }
 
 function renderAdminLogin() {
