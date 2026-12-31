@@ -32,7 +32,7 @@ com e-mail e senha, e vê as viagens, as reservas e os viajantes.
 - **Visual igual ao site do cliente** — SB Turismo, tema claro, mosaico de
   fotos de turismo no fundo do site todo, cabeçalho branco sólido, botões
   fortes em verde-escuro/laranja com texto branco sólido e **sem brilho**
-  nas escritas, rodapé “Desenvolvido por DoMa TECH” com Instagram
+  nas escritas, rodapé “Desenvolvido por MaDo-Tech” com Instagram
   [@sandrabelli2026](https://www.instagram.com/sandrabelli2026/) e Facebook
   [Sandra Alexandre](https://www.facebook.com/sandra.alexandre.1422).
 - No fim do painel ficam os botões pequenos **Ver site do cliente** e

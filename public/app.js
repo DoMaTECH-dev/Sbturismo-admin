@@ -1373,7 +1373,7 @@ function renderAdminLogin() {
         <button type="submit" class="btn">Entrar no painel</button>
         <a class="btn secondary" href="${CLIENT_SITE_URL}">Voltar ao site</a>
       </div>
-      <p class="login-foot">SB Turismo — painel administrativo<br>Copyright 2026 Todos os direitos reservados<br><strong>Desenvolvido por <a class="wa-link" href="https://wa.me/5549991001798" target="_blank" rel="noopener">DoMa TECH</a></strong></p>
+      <p class="login-foot">SB Turismo — painel administrativo<br>Copyright 2026 Todos os direitos reservados<br><strong>Desenvolvido por <a class="wa-link" href="https://wa.me/5549991001798" target="_blank" rel="noopener">MaDo-Tech</a></strong></p>
     </form>`;
   $("#adminLoginForm").addEventListener("submit", async (e) => {
     e.preventDefault();
