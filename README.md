@@ -168,3 +168,6 @@ o acesso da dona no primeiro acesso.
 - `storage.rules` — regras do Storage para as fotos das viagens
 - `.github/workflows/static.yml` — publica a pasta `public/` no GitHub Pages
 - `firebase.json` — configuração do Hosting + regras (para `firebase deploy`)
+
+
+<!-- MaDo-Tech -->
