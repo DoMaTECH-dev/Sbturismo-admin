@@ -518,3 +518,15 @@ body.login-page .topbar, body.login-page .footer { display: none; }
 /* Admin: título continua à esquerda, ao lado do logo, como antes. */
 @media (min-width: 601px) { .glass-tabs { margin-left: 0; } }
 
+
+
+/* Excluir viajantes de uma viagem: zona separada no fim do detalhe e
+   modal de confirmação forte (digitar EXCLUIR). */
+.delete-travelers-zone { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+.delete-travelers-zone .btn { margin: 4px 0 0; }
+.confirm-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(10, 46, 55, 0.62); }
+.confirm-modal { width: 100%; max-width: 520px; max-height: calc(100vh - 32px); overflow-y: auto; background: var(--surface, #fff); border-radius: var(--radius, 16px); padding: 22px; box-shadow: 0 18px 50px rgba(0,0,0,0.35); }
+.confirm-modal h2 { margin-top: 0; color: #9c1f18; }
+.confirm-modal input { width: 100%; box-sizing: border-box; padding: 12px 14px; margin: 6px 0 10px; border: 1.5px solid var(--border); border-radius: 10px; font-size: 16px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; }
+.confirm-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+.confirm-actions .btn { flex: 1 1 180px; margin: 0; }

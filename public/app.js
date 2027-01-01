@@ -442,6 +442,48 @@ async function fbAdminDeleteTrip({ tripId }) {
   await batch.commit();
   return { ok: true };
 }
+
+/* Excluir TODOS os viajantes de UMA viagem (depois que ela acaba):
+   apaga só as reservas (bookings) ligadas a esta viagem — inclusive
+   registros cancelados dela — e libera os assentos no documento da
+   viagem (takenSeats/busTakenSeats/seatNames/confirmedCount zerados,
+   passengerUids vazio: ninguém mantém acesso ao rastreio/grupo por
+   esta viagem) e apaga o rastreio ao vivo dela. NÃO apaga a viagem,
+   NÃO apaga outras viagens/reservas e NÃO apaga as contas/cadastros
+   dos viajantes (travelers), que podem viajar de novo. */
+async function fbAdminDeleteTripTravelers({ tripId }) {
+  fbAdminOrThrow();
+  const ref = fbDb.collection("trips").doc(tripId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new Error("Viagem não encontrada.");
+  const bs = await fbDb.collection("bookings").where("tripId", "==", tripId).get();
+  const docs = bs.docs;
+  /* Lotes de até 400 exclusões (limite do Firestore é 500 por lote);
+     o documento da viagem é atualizado no último lote, junto com o
+     rastreio, para os assentos só liberarem com as reservas apagadas. */
+  for (let i = 0; i < docs.length; i += 400) {
+    const batch = fbDb.batch();
+    docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+    if (i + 400 >= docs.length) {
+      batch.update(ref, {
+        takenSeats: [], busTakenSeats: { "1": [], "2": [] }, seatNames: {},
+        confirmedCount: 0, passengerUids: [],
+      });
+      batch.delete(ref.collection("tracking").doc("live"));
+    }
+    await batch.commit();
+  }
+  if (!docs.length) {
+    const batch = fbDb.batch();
+    batch.update(ref, {
+      takenSeats: [], busTakenSeats: { "1": [], "2": [] }, seatNames: {},
+      confirmedCount: 0, passengerUids: [],
+    });
+    batch.delete(ref.collection("tracking").doc("live"));
+    await batch.commit();
+  }
+  return { ok: true, deletedBookings: docs.length };
+}
 async function fbAdminCancelTrip({ tripId }) {
   fbAdminOrThrow();
   const ref = fbDb.collection("trips").doc(tripId);
@@ -577,6 +619,18 @@ const Api = {
     db.trips = db.trips.filter((t) => t.id !== tripId);
     saveDb(db);
     return { ok: true };
+  },
+  async adminDeleteTripTravelers({ token: tok, tripId }) {
+    if (FB) return fbAdminDeleteTripTravelers({ tripId });
+    const db = requireAdmin(dbOrThrow(tok));
+    const trip = db.trips.find((t) => t.id === tripId);
+    if (!trip) throw new Error("Viagem não encontrada.");
+    const before = db.bookings.length;
+    db.bookings = db.bookings.filter((b) => b.tripId !== tripId);
+    trip.takenSeats = []; trip.busTakenSeats = { "1": [], "2": [] };
+    trip.seatNames = {}; trip.confirmedCount = 0; trip.passengerUids = [];
+    saveDb(db);
+    return { ok: true, deletedBookings: before - db.bookings.length };
   },
   async adminCancelTrip({ token: tok, tripId }) {
     if (FB) return fbAdminCancelTrip({ tripId });
@@ -868,6 +922,57 @@ async function render() {
    assentos aparecem juntos na mesma linha. Quem só tem cadastro e ainda
    não reservou fica numa seção separada, sem sumir da tela. */
 let viajantesSelectedTrip = null;
+let viajantesDeleteInfo = null; // viagem aberta no detalhe (para o botão de excluir)
+let viajantesNotice = ""; // aviso de sucesso após excluir os viajantes de uma viagem
+function closeDeleteTravelersModal() {
+  const modal = document.querySelector(".confirm-overlay");
+  if (modal) modal.remove();
+  document.removeEventListener("keydown", deleteTravelersEsc);
+}
+function deleteTravelersEsc(event) { if (event.key === "Escape") closeDeleteTravelersModal(); }
+function openDeleteTravelersModal(info) {
+  closeDeleteTravelersModal();
+  const route = `${info.origin || "Santa Cecília (SC)"} → ${info.destination || "Viagem"}`;
+  const when = `${info.date ? fmtDate(info.date) : "Data não informada"}${info.departTime ? " · " + info.departTime : ""}`;
+  const overlay = document.createElement("div");
+  overlay.className = "confirm-overlay";
+  overlay.innerHTML = `<div class="confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="deleteTravelersTitle">
+    <h2 id="deleteTravelersTitle">Excluir todos os viajantes desta viagem?</h2>
+    <p><strong>${esc(route)}</strong><br>${esc(when)}</p>
+    <p>Serão excluídas <strong>${info.people} ${info.people === 1 ? "pessoa" : "pessoas"}</strong> (${info.bookings} ${info.bookings === 1 ? "reserva/assento" : "reservas/assentos"}) <strong>só desta viagem</strong>, e os assentos ficam livres. A viagem continua existindo, as outras viagens não mudam e o cadastro das pessoas não é apagado.</p>
+    <p><strong>Isso não pode ser desfeito.</strong> Para confirmar, digite <strong>EXCLUIR</strong> abaixo:</p>
+    <input id="deleteTravelersConfirmInput" type="text" autocomplete="off" autocapitalize="characters" placeholder="EXCLUIR" aria-label="Digite EXCLUIR para confirmar">
+    <div id="deleteTravelersMsg"></div>
+    <div class="confirm-actions">
+      <button type="button" class="btn secondary" data-delete-travelers-cancel>Cancelar</button>
+      <button type="button" class="btn danger" data-delete-travelers-confirm disabled>Excluir todos os viajantes</button>
+    </div>
+  </div>`;
+  document.body.appendChild(overlay);
+  document.addEventListener("keydown", deleteTravelersEsc);
+  const input = overlay.querySelector("#deleteTravelersConfirmInput");
+  const confirmBtn = overlay.querySelector("[data-delete-travelers-confirm]");
+  const cancelBtn = overlay.querySelector("[data-delete-travelers-cancel]");
+  input.addEventListener("input", () => { confirmBtn.disabled = input.value.trim().toUpperCase() !== "EXCLUIR"; });
+  cancelBtn.addEventListener("click", closeDeleteTravelersModal);
+  overlay.addEventListener("click", (event) => { if (event.target === overlay) closeDeleteTravelersModal(); });
+  confirmBtn.addEventListener("click", async () => {
+    confirmBtn.disabled = true; cancelBtn.disabled = true; input.disabled = true;
+    confirmBtn.textContent = "Excluindo…";
+    try {
+      const s = getSession();
+      const r = await Api.adminDeleteTripTravelers({ token: s.adminToken, tripId: info.tripId });
+      closeDeleteTravelersModal();
+      viajantesNotice = `Viajantes de ${route} (${when}) excluídos: ${r.deletedBookings} ${r.deletedBookings === 1 ? "reserva apagada" : "reservas apagadas"} e assentos liberados. A viagem continua existindo.`;
+      render();
+    } catch (err) {
+      overlay.querySelector("#deleteTravelersMsg").innerHTML = alertHtml(err.message || "Não foi possível excluir. Tente de novo.");
+      confirmBtn.disabled = false; cancelBtn.disabled = false; input.disabled = false;
+      confirmBtn.textContent = "Excluir todos os viajantes";
+    }
+  });
+  input.focus();
+}
 function normKey(v) { return String(v || "").trim().toLowerCase().replace(/\D/g, ""); }
 function travelerIdentityKey(t, accountId) {
   if (accountId) return "conta:" + accountId;
@@ -944,15 +1049,22 @@ function renderTravelersByTrip(trips, bookings, travelers) {
   if (selected) {
     const people = [...selected.people.values()];
     const paid = people.reduce((n,a)=>n+(a.paid||0),0), pending = people.reduce((n,a)=>n+(a.pending||0),0);
+    viajantesDeleteInfo = { tripId: selected.trip.id, origin: selected.trip.origin, destination: selected.trip.destination, date: selected.trip.date, departTime: selected.trip.departTime, people: people.length, bookings: selected.bookings };
     return `<button type="button" class="btn small secondary" data-viajantes-back>← Voltar para as viagens</button>
+      ${viajantesNotice ? alertHtml(viajantesNotice, "ok") : ""}
       <section class="card">
         <h2>${esc(selected.trip.origin || "Santa Cecília (SC)")} → ${esc(selected.trip.destination || "Viagem")}</h2>
         <p class="muted">${selected.trip.date ? fmtDate(selected.trip.date) : "Data não informada"}${selected.trip.departTime ? " · " + esc(selected.trip.departTime) : ""} · <strong>${people.length} ${people.length === 1 ? "pessoa" : "pessoas"}</strong> · ${selected.bookings} ${selected.bookings === 1 ? "reserva/assento" : "reservas/assentos"} · ${paid} pago(s) · ${pending} pendente(s)</p>
         ${travelerRows(people, true)}
+        ${selected.bookings ? `<div class="delete-travelers-zone">
+          <p class="small muted">Quando a viagem acabar, exclua os viajantes dela aqui. Só as reservas desta viagem são apagadas e os assentos liberam; a viagem e o cadastro das pessoas continuam.</p>
+          <button type="button" class="btn danger" data-delete-trip-travelers>Excluir todos os viajantes desta viagem</button>
+        </div>` : ""}
       </section>`;
   }
+  viajantesDeleteInfo = null;
   viajantesSelectedTrip = null;
-  return `<p class="muted" style="text-align:center"><strong>Toque numa viagem/cidade para ver todos os nomes de quem vai nela.</strong></p>` +
+  return (viajantesNotice ? alertHtml(viajantesNotice, "ok") : "") + `<p class="muted" style="text-align:center"><strong>Toque numa viagem/cidade para ver todos os nomes de quem vai nela.</strong></p>` +
     groups.map((g) => {
       const people = [...g.people.values()];
       const paid = people.reduce((n,a)=>n+(a.paid||0),0), pending = people.reduce((n,a)=>n+(a.pending||0),0);
@@ -976,7 +1088,8 @@ function bindTravelersByTrip() {
     el.addEventListener("click", open);
     el.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(event); } });
   });
-  app.querySelectorAll("[data-viajantes-back]").forEach((el) => el.addEventListener("click", () => { viajantesSelectedTrip = null; render(); }));
+  app.querySelectorAll("[data-viajantes-back]").forEach((el) => el.addEventListener("click", () => { viajantesSelectedTrip = null; viajantesNotice = ""; render(); }));
+  app.querySelectorAll("[data-delete-trip-travelers]").forEach((el) => el.addEventListener("click", () => { if (viajantesDeleteInfo) openDeleteTravelersModal(viajantesDeleteInfo); }));
 }
 
 async function renderAdmin() {
