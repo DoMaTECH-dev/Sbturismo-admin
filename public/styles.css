@@ -388,7 +388,11 @@ body { min-height: 100dvh; display: flex; flex-direction: column; }
    tela, para no meio com o login e o cartão aparece em seguida. */
 @keyframes loginIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes busArrive { 0% { transform: translateX(-120vw); } 70% { transform: translateX(0); } 82% { transform: translateX(8px); } 100% { transform: translateX(0); } }
-.cartoon-bus { width: min(430px, 94%); margin: 0 auto 4px; animation: busArrive 1.8s cubic-bezier(.2,.7,.3,1) both; }
+.cartoon-bus { width: min(430px, 94%); margin: 0 auto 4px; position: relative; aspect-ratio: 700 / 380; }
+.cartoon-bus video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: contain; transition: opacity .18s linear; }
+.cartoon-bus .bus-video-saida { opacity: 0; }
+.cartoon-bus .bus-video-saida.bus-video-on { opacity: 1; }
+.cartoon-bus video.bus-video-off { opacity: 0; }
 .cartoon-bus svg { width: 100%; height: auto; display: block; }
 #app.login-screen { overflow: hidden; }
 .login-anim { position: relative; overflow: hidden; animation: loginIn .5s ease-out 1.4s both; }
