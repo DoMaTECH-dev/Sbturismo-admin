@@ -206,7 +206,7 @@ function publicAccount(a) {
 function publicBooking(db, b) {
   const trip = db.trips.find((t) => t.id === b.tripId);
   return {
-    id: b.id, code: b.code, tripId: b.tripId, seat: b.seat,
+    id: b.id, code: b.code, tripId: b.tripId, accountId: b.accountId || null, seat: b.seat,
     paymentMethod: b.paymentMethod, paymentStatus: b.paymentStatus,
     traveler: { ...b.traveler }, amountCents: b.amountCents,
     cancelled: b.cancelled, createdAt: b.createdAt,
@@ -861,6 +861,124 @@ async function render() {
   return renderAdmin();
 }
 
+
+/* Viajantes organizados por viagem: usa as reservas (bookings) para saber
+   quem vai em cada viagem. Cadastro duplicado da mesma pessoa não vira
+   linha repetida na mesma viagem; se ela tiver mais de um assento, os
+   assentos aparecem juntos na mesma linha. Quem só tem cadastro e ainda
+   não reservou fica numa seção separada, sem sumir da tela. */
+let viajantesSelectedTrip = null;
+function normKey(v) { return String(v || "").trim().toLowerCase().replace(/\D/g, ""); }
+function travelerIdentityKey(t, accountId) {
+  if (accountId) return "conta:" + accountId;
+  const cpf = normKey(t && t.cpf); if (cpf) return "cpf:" + cpf;
+  const email = String((t && t.email) || "").trim().toLowerCase(); if (email) return "email:" + email;
+  const phone = normKey(t && t.phone); const name = String((t && t.name) || "").trim().toLowerCase();
+  return "pessoa:" + name + "|" + phone;
+}
+function mergeTravelerData(base, extra) {
+  const out = { ...(base || {}) };
+  ["name","email","phone","cpf","birthDate"].forEach((k) => { if (!out[k] && extra && extra[k]) out[k] = extra[k]; });
+  return out;
+}
+function travelersByTrip(trips, bookings, travelers) {
+  const accountsById = {}, accountsByEmail = {};
+  (travelers || []).forEach((a) => {
+    if (a.id) accountsById[a.id] = a;
+    const email = String(a.email || "").trim().toLowerCase();
+    if (email && !accountsByEmail[email]) accountsByEmail[email] = a;
+  });
+  const groups = new Map();
+  (trips || []).slice().sort((a,b) => String(a.date||"").localeCompare(String(b.date||"")) || String(a.departTime||"").localeCompare(String(b.departTime||"")))
+    .forEach((t) => groups.set(t.id, { trip: t, people: new Map(), bookings: 0 }));
+  const bookedAccountIds = new Set(), bookedEmails = new Set();
+  (bookings || []).filter((b) => !b.cancelled).forEach((b) => {
+    let group = groups.get(b.tripId);
+    if (!group) {
+      const fallbackTrip = b.trip ? { id: b.tripId, origin: "Santa Cecília (SC)", destination: b.trip.destination, date: b.trip.date, departTime: b.trip.departTime } : { id: b.tripId || "sem-viagem", origin: "", destination: "Viagem não encontrada", date: "", departTime: "" };
+      group = { trip: fallbackTrip, people: new Map(), bookings: 0 };
+      groups.set(group.trip.id, group);
+    }
+    const account = (b.accountId && accountsById[b.accountId]) || accountsByEmail[String((b.traveler||{}).email||"").trim().toLowerCase()] || null;
+    if (b.accountId) bookedAccountIds.add(b.accountId);
+    if (account && account.id) bookedAccountIds.add(account.id);
+    const email = String(((b.traveler||{}).email || (account||{}).email || "")).trim().toLowerCase();
+    if (email) bookedEmails.add(email);
+    const personData = mergeTravelerData(b.traveler || {}, account || {});
+    const key = travelerIdentityKey(personData, b.accountId || (account && account.id));
+    let person = group.people.get(key);
+    if (!person) { person = { ...personData, seats: [], paid: 0, pending: 0, bookings: 0 }; group.people.set(key, person); }
+    else Object.assign(person, mergeTravelerData(person, personData));
+    if (b.seat !== undefined && b.seat !== null && b.seat !== "") person.seats.push(b.seat);
+    person.bookings += 1;
+    if (b.paymentStatus === "pago") person.paid += 1; else person.pending += 1;
+    group.bookings += 1;
+  });
+  const semReservaMap = new Map();
+  (travelers || []).forEach((a) => {
+    const email = String(a.email || "").trim().toLowerCase();
+    if ((a.id && bookedAccountIds.has(a.id)) || (email && bookedEmails.has(email))) return;
+    const key = travelerIdentityKey(a, null);
+    const current = semReservaMap.get(key);
+    semReservaMap.set(key, current ? mergeTravelerData(current, a) : { ...a });
+  });
+  return { groups: [...groups.values()], semReserva: [...semReservaMap.values()].sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""),"pt-BR")) };
+}
+function travelerRows(people, withTripInfo) {
+  const list = people.slice().sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""),"pt-BR"));
+  if (!list.length) return `<p class="muted">Nenhuma pessoa nesta viagem ainda.</p>`;
+  return `<div class="table-scroll"><table><thead><tr><th>Nome</th>${withTripInfo ? "<th>Assento</th>" : ""}<th>E-mail</th><th>Telefone</th><th>CPF</th>${withTripInfo ? "<th>Pagamento</th>" : ""}</tr></thead><tbody>
+    ${list.map((a) => `<tr><td data-label="Nome"><strong>${esc(a.name || "—")}</strong>${a.bookings > 1 ? `<br><span class="small muted">${a.bookings} reservas nesta viagem</span>` : ""}</td>${withTripInfo ? `<td data-label="Assento">${a.seats && a.seats.length ? esc(a.seats.slice().sort((x,y)=>(Number(x)||0)-(Number(y)||0)).join(", ")) : "—"}</td>` : ""}<td data-label="E-mail">${esc(a.email || "—")}</td><td data-label="Telefone">${esc(a.phone || "—")}</td><td data-label="CPF">${esc(a.cpf || "—")}</td>${withTripInfo ? `<td data-label="Pagamento"><div class="pill-row">${a.paid ? `<span class="badge pago">Pago${a.paid > 1 ? " ×" + a.paid : ""}</span>` : ""}${a.pending ? `<span class="badge pendente">Pendente${a.pending > 1 ? " ×" + a.pending : ""}</span>` : ""}</div></td>` : ""}</tr>`).join("")}
+    </tbody></table></div>`;
+}
+function renderTravelersByTrip(trips, bookings, travelers) {
+  const { groups, semReserva } = travelersByTrip(trips, bookings, travelers);
+  if (!groups.length && !semReserva.length) return `<div class="card"><p>Nenhum viajante cadastrado ainda.</p></div>`;
+  if (viajantesSelectedTrip === "sem-reserva") {
+    return `<button type="button" class="btn small secondary" data-viajantes-back>← Voltar para as viagens</button>
+      <section class="card"><h2>Cadastrados sem reserva</h2>
+      <p class="muted">${semReserva.length} ${semReserva.length === 1 ? "pessoa cadastrada" : "pessoas cadastradas"} ainda sem viagem reservada.</p>
+      ${travelerRows(semReserva, false)}</section>`;
+  }
+  const selected = groups.find((g) => g.trip.id === viajantesSelectedTrip);
+  if (selected) {
+    const people = [...selected.people.values()];
+    const paid = people.reduce((n,a)=>n+(a.paid||0),0), pending = people.reduce((n,a)=>n+(a.pending||0),0);
+    return `<button type="button" class="btn small secondary" data-viajantes-back>← Voltar para as viagens</button>
+      <section class="card">
+        <h2>${esc(selected.trip.origin || "Santa Cecília (SC)")} → ${esc(selected.trip.destination || "Viagem")}</h2>
+        <p class="muted">${selected.trip.date ? fmtDate(selected.trip.date) : "Data não informada"}${selected.trip.departTime ? " · " + esc(selected.trip.departTime) : ""} · <strong>${people.length} ${people.length === 1 ? "pessoa" : "pessoas"}</strong> · ${selected.bookings} ${selected.bookings === 1 ? "reserva/assento" : "reservas/assentos"} · ${paid} pago(s) · ${pending} pendente(s)</p>
+        ${travelerRows(people, true)}
+      </section>`;
+  }
+  viajantesSelectedTrip = null;
+  return `<p class="muted" style="text-align:center"><strong>Toque numa viagem/cidade para ver todos os nomes de quem vai nela.</strong></p>` +
+    groups.map((g) => {
+      const people = [...g.people.values()];
+      const paid = people.reduce((n,a)=>n+(a.paid||0),0), pending = people.reduce((n,a)=>n+(a.pending||0),0);
+      return `<article class="card clickable" data-viajantes-trip="${esc(g.trip.id)}" role="button" tabindex="0" aria-label="Ver viajantes de ${esc(g.trip.destination || "viagem")}">
+        ${g.trip.imageUrl ? `<img class="trip-photo" src="${esc(g.trip.imageUrl)}" alt="Foto de ${esc(g.trip.destination || "viagem")}">` : ""}
+        <div class="route">${esc(g.trip.origin || "Santa Cecília (SC)")} → ${esc(g.trip.destination || "Viagem")}</div>
+        <p class="muted">${g.trip.date ? fmtDate(g.trip.date) : "Data não informada"}${g.trip.departTime ? " · " + esc(g.trip.departTime) : ""}</p>
+        <p><strong>${people.length} ${people.length === 1 ? "pessoa" : "pessoas"}</strong> · ${g.bookings} ${g.bookings === 1 ? "reserva/assento" : "reservas/assentos"} · ${paid} pago(s) · ${pending} pendente(s)</p>
+        <button type="button" class="btn small" data-viajantes-trip="${esc(g.trip.id)}">Ver nomes desta viagem</button>
+      </article>`;
+    }).join("") +
+    (semReserva.length ? `<article class="card clickable" data-viajantes-trip="sem-reserva" role="button" tabindex="0">
+        <div class="route">Cadastrados sem reserva</div>
+        <p><strong>${semReserva.length} ${semReserva.length === 1 ? "pessoa" : "pessoas"}</strong> ainda sem viagem reservada</p>
+        <button type="button" class="btn small secondary" data-viajantes-trip="sem-reserva">Ver nomes</button>
+      </article>` : "");
+}
+function bindTravelersByTrip() {
+  app.querySelectorAll("[data-viajantes-trip]").forEach((el) => {
+    const open = (event) => { event.stopPropagation(); viajantesSelectedTrip = el.dataset.viajantesTrip; render(); };
+    el.addEventListener("click", open);
+    el.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(event); } });
+  });
+  app.querySelectorAll("[data-viajantes-back]").forEach((el) => el.addEventListener("click", () => { viajantesSelectedTrip = null; render(); }));
+}
+
 async function renderAdmin() {
   app.classList.remove("login-screen");
   document.body.classList.remove("login-page");
@@ -901,10 +1019,7 @@ async function renderAdmin() {
           </div>
         </article>`).join("")}`;
   } else if (adminTab === "viajantes") {
-    body = travelers.length === 0 ? `<div class="card"><p>Nenhum viajante cadastrado ainda.</p></div>` : `
-      <div class="table-scroll"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Telefone</th><th>CPF</th></tr></thead><tbody>
-      ${travelers.map((a) => `<tr><td data-label="Nome">${esc(a.name)}</td><td data-label="E-mail">${esc(a.email)}</td><td data-label="Telefone">${esc(a.phone)}</td><td data-label="CPF">${esc(a.cpf)}</td></tr>`).join("")}
-      </tbody></table></div>`;
+    body = renderTravelersByTrip(trips, bookings, travelers);
   }
 
   app.innerHTML = `
@@ -923,7 +1038,7 @@ async function renderAdmin() {
     render();
   });
   app.querySelectorAll("[data-open-trip]").forEach((b) => b.addEventListener("click", () => { adminDetail = { kind: "passengers", tripId: b.dataset.openTrip }; render(); }));
-  app.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => { adminTab = b.dataset.tab; adminDetail = null; render(); }));
+  app.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => { adminTab = b.dataset.tab; adminDetail = null; viajantesSelectedTrip = null; render(); }));
   app.querySelectorAll("[data-detail]").forEach((b) => b.addEventListener("click", () => { adminDetail = { kind: b.dataset.detail }; render(); }));
 
   if (adminTab === "viagens" && !adminDetail) {
@@ -951,6 +1066,7 @@ async function renderAdmin() {
       catch (err) { $("#adminMsg").innerHTML = alertHtml(err.message); }
     }));
   }
+  bindTravelersByTrip();
   if (adminDetail && adminDetail.kind === "passengers") bindPassengers(adminDetail.tripId);
 }
 
@@ -979,10 +1095,7 @@ function renderAdminDetail(detail, data) {
     }).join("");
   }
   if (detail.kind === "travelers") {
-    return `<h2>Viajantes cadastrados (${travelers.length})</h2>` + (travelers.length ? `
-      <div class="table-scroll"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Telefone</th><th>CPF</th></tr></thead><tbody>
-      ${travelers.map((a) => `<tr><td data-label="Nome">${esc(a.name)}</td><td data-label="E-mail">${esc(a.email)}</td><td data-label="Telefone">${esc(a.phone)}</td><td data-label="CPF">${esc(a.cpf)}</td></tr>`).join("")}
-      </tbody></table></div>` : `<p class="muted">Nenhum viajante cadastrado.</p>`);
+    return `<h2>Viajantes por viagem</h2>` + renderTravelersByTrip(trips, bookings, travelers);
   }
   if (detail.kind === "revenue") {
     const paid = bookings.filter((b) => !b.cancelled && b.paymentStatus === "pago");
